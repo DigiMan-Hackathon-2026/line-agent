@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Private image repositories for the Doredore photo service.
+Description: Private image repositories for the Doredore service.
 Resources:
   LineRepository:
     Type: AWS::ECR::Repository
@@ -23,5 +23,11 @@ Resources:
     Type: AWS::ECR::Repository
     Properties:
       RepositoryName: !Sub '${AWS::StackName}/matching'
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: false
+  VoiceRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub '${AWS::StackName}/voice'
       ImageTagMutability: IMMUTABLE
       EmptyOnDelete: false

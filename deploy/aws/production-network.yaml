@@ -1,0 +1,274 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Public HTTPS entry point and private PostgreSQL for the Doredore LINE agent.
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  AvailabilityZoneA:
+    Type: AWS::EC2::AvailabilityZone::Name
+  AvailabilityZoneB:
+    Type: AWS::EC2::AvailabilityZone::Name
+  PrivateCidrA:
+    Type: String
+  PrivateCidrB:
+    Type: String
+  CloudFrontPrefixList:
+    Type: String
+  DatabaseBootstrapSecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  DatabaseBootstrapEnabled:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+Conditions:
+  BootstrapEnabled: !Equals [!Ref DatabaseBootstrapEnabled, 'true']
+Resources:
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VpcId
+      AvailabilityZone: !Ref AvailabilityZoneA
+      CidrBlock: !Ref PrivateCidrA
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref VpcId
+      AvailabilityZone: !Ref AvailabilityZoneB
+      CidrBlock: !Ref PrivateCidrB
+  PrivateRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref VpcId
+  PrivateRoutesA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PrivateRoutes
+      SubnetId: !Ref PrivateSubnetA
+  PrivateRoutesB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      RouteTableId: !Ref PrivateRoutes
+      SubnetId: !Ref PrivateSubnetB
+  LoadBalancerNetwork:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: CloudFront access to the internal Doredore load balancer
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourcePrefixListId: !Ref CloudFrontPrefixList
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 3120
+          ToPort: 3121
+          DestinationSecurityGroupId: !Ref TaskNetwork
+  TaskNetwork:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Doredore application with ingress restricted to the internal load balancer
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: !Ref PrivateCidrA
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: !Ref PrivateCidrB
+  AppTaskIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref TaskNetwork
+      IpProtocol: tcp
+      FromPort: 3120
+      ToPort: 3121
+      SourceSecurityGroupId: !Ref LoadBalancerNetwork
+  VoiceTaskIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref TaskNetwork
+      IpProtocol: tcp
+      FromPort: 18787
+      ToPort: 18787
+      SourceSecurityGroupId: !Ref LoadBalancerNetwork
+  VoiceLoadBalancerEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Properties:
+      GroupId: !Ref LoadBalancerNetwork
+      IpProtocol: tcp
+      FromPort: 18787
+      ToPort: 18787
+      DestinationSecurityGroupId: !Ref TaskNetwork
+  DatabaseNetwork:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Doredore PostgreSQL access from application tasks and the migration bastion
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref TaskNetwork
+  BootstrapDatabaseIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: BootstrapEnabled
+    Properties:
+      GroupId: !Ref DatabaseNetwork
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref DatabaseBootstrapSecurityGroup
+  BootstrapDatabaseEgress:
+    Type: AWS::EC2::SecurityGroupEgress
+    Condition: BootstrapEnabled
+    Properties:
+      GroupId: !Ref DatabaseBootstrapSecurityGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      DestinationSecurityGroupId: !Ref DatabaseNetwork
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private Doredore database subnets
+      SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      DBInstanceClass: db.t4g.micro
+      MasterUsername: doredore_admin
+      ManageMasterUserPassword: true
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      VPCSecurityGroups: [!Ref DatabaseNetwork]
+      AllocatedStorage: '20'
+      StorageType: gp3
+      StorageEncrypted: true
+      PubliclyAccessible: false
+      BackupRetentionPeriod: 7
+      DeletionProtection: true
+  LoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn: [PrivateRoutesA, PrivateRoutesB]
+    Properties:
+      Scheme: internal
+      Subnets: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+      SecurityGroups: [!Ref LoadBalancerNetwork]
+      LoadBalancerAttributes:
+        - { Key: idle_timeout.timeout_seconds, Value: '180' }
+  LineTarget:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref VpcId
+      TargetType: ip
+      Port: 3120
+      Protocol: HTTP
+      HealthCheckPath: /healthz
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: '120' }]
+  OperatorTarget:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref VpcId
+      TargetType: ip
+      Port: 3121
+      Protocol: HTTP
+      HealthCheckPath: /healthz
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: '120' }]
+  VoiceTarget:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      VpcId: !Ref VpcId
+      TargetType: ip
+      Port: 18787
+      Protocol: HTTP
+      HealthCheckPath: /health
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: '120' }]
+  Listener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref LoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: fixed-response
+          FixedResponseConfig: { StatusCode: '404', ContentType: text/plain }
+  LineRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref Listener
+      Priority: 10
+      Conditions:
+        - Field: path-pattern
+          Values: [/api/v1/integrations/line/webhook, /healthz, /, '/_next/static/*', /favicon.ico]
+      Actions: [{ Type: forward, TargetGroupArn: !Ref LineTarget }]
+  OperatorRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref Listener
+      Priority: 20
+      Conditions:
+        - Field: path-pattern
+          Values: ['/api/v1/integrations/voice/attempts/*/status']
+      Actions: [{ Type: forward, TargetGroupArn: !Ref OperatorTarget }]
+  VoiceRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn: !Ref Listener
+      Priority: 30
+      Conditions:
+        - Field: path-pattern
+          Values: [/kat]
+      Actions: [{ Type: forward, TargetGroupArn: !Ref VoiceTarget }]
+  Origin:
+    Type: AWS::CloudFront::VpcOrigin
+    DependsOn: Listener
+    Properties:
+      VpcOriginEndpointConfig:
+        Name: !Ref AWS::StackName
+        Arn: !Ref LoadBalancer
+        HTTPPort: 80
+        OriginProtocolPolicy: http-only
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: Doredore LINE and KAT production gateway
+        Enabled: true
+        Origins:
+          - Id: internal-app
+            DomainName: !GetAtt LoadBalancer.DNSName
+            VpcOriginConfig:
+              VpcOriginId: !GetAtt Origin.Id
+              OriginReadTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: internal-app
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+        ViewerCertificate: { CloudFrontDefaultCertificate: true }
+Outputs:
+  Domain:
+    Value: !GetAtt Distribution.DomainName
+  TaskSecurityGroup:
+    Value: !Ref TaskNetwork
+  DatabaseSecurityGroup:
+    Value: !Ref DatabaseNetwork
+  DatabaseHost:
+    Value: !GetAtt Database.Endpoint.Address
+  DatabaseAdminSecret:
+    Value: !GetAtt Database.MasterUserSecret.SecretArn
+  LineTarget:
+    Value: !Ref LineTarget
+  OperatorTarget:
+    Value: !Ref OperatorTarget
+  VoiceTarget:
+    Value: !Ref VoiceTarget

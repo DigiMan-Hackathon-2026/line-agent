@@ -39,6 +39,24 @@ clang -fmodules -framework Foundation -framework Vision scripts/ansim/vision-ocr
 
 AWS 계정의 권한과 Session Manager 플러그인이 있는 기기에서 `sh deploy/aws/connect.sh <AWS프로필>`을 실행한다. 연결 중에는 `http://127.0.0.1:13161/dev/line-agent`를 열어 합성 사진으로 확인한다. 이 환경의 LINE 시뮬레이터는 응답을 기록하고, 외부 발신과 공개 LINE 웹훅은 사용하지 않는다.
 
+### AWS 운영 환경
+
+운영용 `doredore-production-network`은 CloudFront의 HTTPS 주소, 내부 로드 밸런서, 암호화된 전용 PostgreSQL을 제공한다. `doredore-production`은 LINE, Kurinikku, Kusuri, 매칭 모델, KAT 음성 중계와 운영 모니터를 실행한다. 앱 이미지는 ECR 다이제스트를 고정하고 기존 LINE 계정과 KAT 프로젝트의 자격 증명은 Secrets Manager에서 주입한다. 공개 URL로 들어오는 LINE 요청과 KAT 상태 알림은 서명을 검증한다. KAT는 발신 요청마다 AWS 중계 주소와 상태 콜백 주소를 전달받는다.
+
+데이터베이스의 관리자 자격 증명은 초기화에만 쓴다. `deploy/aws/bootstrap-production-db.mjs`로 운영 LINE과 전화 도구의 데이터베이스를 각각 초기화하고, 연결 검증 후 네트워크 스택의 `DatabaseBootstrapEnabled`를 `false`로 변경해 초기화 경로를 닫는다. 앱은 별도 실행 계정과 호스트를 확인하는 TLS 연결을 사용한다.
+
+운영 전환 전에 `node --env-file=<운영설정파일> deploy/aws/verify-production.mjs <CloudFront호스트>`로 LINE의 공식 웹훅 점검, KAT의 서명된 WebSocket 연결과 상태 콜백을 확인한다. `cutover <이전호스트>`를 추가하면 공개 LINE 웹훅을 변경한다. 공식 웹훅 검증이 실패하면 이전 주소를 복원한다. 이 검증은 실제 발신과 채팅 메시지 전송 없이 실행한다.
+
+아래 명령은 AWS 권한을 가진 운영자가 각각 다른 터미널에서 실행한다.
+
+```sh
+sh deploy/aws/connect.sh default doredore-production 13162 operator
+sh deploy/aws/connect.sh default doredore-production 18787 audio
+sh deploy/aws/connect.sh default doredore-production 13164 monitor
+```
+
+전화는 `http://127.0.0.1:13162/dev/line-agent`에서 기존 발신 허용 목록으로 운용한다. 같은 호스트의 `/dev/line-agent/console`에서 전화 상태를 확인하고, 음성 중계 연결을 열면 재생을 들을 수 있다. LINE 처리 단계와 응답 시간은 `http://127.0.0.1:13164/` 및 CloudWatch의 `/ecs/doredore-production` 로그에서 확인한다.
+
 ## 현재 데이터
 
 클리닉 시연 카탈로그는 심평원에 공개된 1개 기관의 이름과 주소를 담고 있다. 카탈로그를 교체할 때 기관별 공식 URL과 확인한 날짜를 기록하고, 외국인환자 유치 등록은 같은 지점의 공식 출처를 별도로 확인한 경우에만 채운다.

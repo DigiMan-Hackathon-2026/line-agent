@@ -1,0 +1,8 @@
+**
+!services/
+!services/voice-bridge/
+!services/voice-bridge/bridge.mjs
+!services/voice-bridge/ws-server.mjs
+!scripts/
+!scripts/ansim/
+!scripts/ansim/monitor.mjs

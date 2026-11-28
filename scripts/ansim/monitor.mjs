@@ -22,7 +22,7 @@ const hour = 60 * 60 * 1_000;
 const maxProbeFailures = 2;
 
 const appOrigin = process.env.ANSIM_MONITOR_APP_URL;
-const publicOrigin = process.env.ANSIM_MONITOR_FUNNEL_URL;
+const publicOrigin = process.env.ANSIM_MONITOR_PUBLIC_URL ?? process.env.ANSIM_MONITOR_FUNNEL_URL;
 const channelSecret = process.env.LINE_CHANNEL_SECRET;
 const channelToken = process.env.LINE_CHANNEL_ACCESS_TOKEN;
 const kusuri = process.env.ANSIM_KUSURI_URL;
@@ -60,7 +60,7 @@ function probe(label, seconds, check) {
 }
 
 if (appOrigin && channelSecret) probe("로컬 앱 웹훅", 30, () => signedProbe(appOrigin));
-if (publicOrigin && channelSecret) probe("Tailscale 공개 웹훅", 30, () => signedProbe(publicOrigin));
+if (publicOrigin && channelSecret) probe("공개 HTTPS 웹훅", 30, () => signedProbe(publicOrigin));
 if (kusuri) probe("Kusuri API", 30, async () => {
   const r = await fetch(new URL("/health", kusuri), { redirect: "error", signal: AbortSignal.timeout(6_000) });
   return r.ok && (await r.json()).ok === true;
