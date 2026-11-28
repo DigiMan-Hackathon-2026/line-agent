@@ -9,7 +9,8 @@ locals {
       execution_role = "doredore-production-ExecutionRole-BO8bGjQkhKjJ"
       session_role   = "doredore-production-SessionRole-2nZuqUmumXuh"
       network        = "task_network"
-      replicas       = 1
+      # Kept for rollback; doredore-web, -worker and -call (distributed.tf) run production.
+      replicas = 0
     }
     pilot = {
       name           = "doredore-personal"
