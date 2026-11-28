@@ -7,6 +7,11 @@ function photoName(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.length <= 160;
 }
 
+function printedPhotoName(name: string, strength: unknown) {
+  return typeof strength === "string" && strength.trim() && strength.length <= 30 && !/\d/u.test(name.normalize("NFKC"))
+    ? `${name} ${strength.trim()}` : name;
+}
+
 function photoReading(name: string, match: DrugMatch | null | undefined): DrugPhotoReading {
   if (typeof match?.input !== "string" || (match.input !== name && !match.input.startsWith(name + " "))) return { name };
   const rows = match.status === "ambiguous" && Array.isArray(match.candidate_items) ? match.candidate_items : [];
@@ -75,7 +80,7 @@ export function kusuriLookup(value: string | undefined): DrugLookup | null {
       // Kusuri returns the lookup rows in the same order as the OCR readings.
       const readings = Array.isArray(result.read)
         ? result.read.slice(0, MAX_DRUG_PHOTO_NAMES).flatMap((row, index) =>
-          photoName(row?.name) ? [photoReading(row.name, matches[index])] : [],
+          photoName(row?.name) ? [photoReading(printedPhotoName(row.name, row.strength), matches[index])] : [],
         )
         : [];
       if (readings.length || result.status !== "ok") return readings;

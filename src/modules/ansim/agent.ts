@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { LineGateway } from "../line-agent/line/client";
-import type { LineAction, LineEvent, LineMessage } from "../line-agent/line/types";
+import type { FlexBubble, FlexButton, LineAction, LineEvent, LineMessage } from "../line-agent/line/types";
 import type { AgentStore } from "../line-agent/store";
 import { ansimCard, cardColors, DRUG_INFO_LABEL, MFDS_SEARCH } from "./cards";
 import branding from "./branding.json";
@@ -57,10 +57,10 @@ const photoChoice: Record<PhotoKind, Extract<LineAction, { type: "postback" }>> 
   clinic: { type: "postback", label: "広告写真 · 클리닉 광고", displayText: "広告写真 · 클리닉 광고", data: "ansim:photo:clinic" },
   drug: { type: "postback", label: "薬の箱 · 약 포장", displayText: "薬の箱 · 약 포장", data: "ansim:photo:drug" },
 };
-type DrugChoices = { id: string; products: DrugCandidate[] };
-type PendingPhoto = { kind: PhotoKind; expires: number; processing?: boolean; choices?: DrugChoices };
+type DrugChoices = { id: string; name: string; products: DrugCandidate[]; scoped?: boolean };
+type PendingPhoto = { kind: PhotoKind; expires: number; processing?: boolean; choices?: DrugChoices[]; retake?: DrugChoices };
 const PHOTO_SELECTION_TTL_MS = 120_000;
-type Answer = { messages: LineMessage[]; outcome: Outcome; choices?: DrugChoices };
+type Answer = { messages: LineMessage[]; outcome: Outcome; choices?: DrugChoices[] };
 const photoNotice = {
   clinic: {
     title: "広告の写真を送る · 광고 사진 보내기",
@@ -76,7 +76,8 @@ const photoNotice = {
 const retry = "名前・支店名、または薬の名前が見える写真をもう一度送ってください。\n이름과 지점명 또는 약 이름이 보이는 사진을 다시 보내 주세요.";
 const drugPhotoRetry = "薬の名前を読み取れませんでした。\n名前がはっきり見える写真を送ってください。\n약 이름을 읽지 못했어요.\n이름이 잘 보이도록 다시 찍어 주세요.";
 const drugPhotoSource = "公式サイトで製品名を検索すると、成分や承認情報が確認できます。\n\n공식 사이트 ‘의약품안전나라’에서 제품명으로 검색하면 성분과 허가 정보를 확인할 수 있어요.";
-const expiredChoices = "候補の選択を終了しました。\n「薬の箱を撮る」で写真を送り直してください。\n후보 선택이 종료됐어요.\n‘약 포장 찍기’에서 사진을 다시 보내 주세요.";
+const expiredChoices = "この項目は確認済みか、選択期限が切れています。\n이 항목은 이미 확인했거나 선택 시간이 지났어요.";
+const retakeMismatch = "選んだ薬を確認できませんでした。\nその箱だけを撮ってください。\n선택한 약을 확인하지 못했어요.\n그 약 상자만 다시 찍어 주세요.";
 const retakeDrug: LineMessage["quickReply"] = {
   items: [{ type: "action", action: { type: "camera", label: "撮り直す · 다시 찍기" } }],
 };
@@ -141,11 +142,48 @@ function photoDrugLabel(name: string, candidates: string[]): PhotoDrugLabel {
   return { name, status: "read" };
 }
 
+function photoReadName(reading: DrugPhotoReading) {
+  const name = photoDrugName(reading.name);
+  return /\p{L}/u.test(name) && !dosageDescription.test(key(name)) ? name : "";
+}
+
+function drugChoices(reading: DrugPhotoReading, name: string, id = randomUUID()): DrugChoices {
+  const stem = key(name);
+  const related = stem.length >= 3 ? (reading.products ?? [])
+    .filter((product) => /^\d{9}$/.test(product.item_seq) && key(photoDrugName(product.name)).startsWith(stem)) : [];
+  return { id, name, products: [...new Map(related.map((product) => [product.item_seq, product])).values()].slice(0, 3) };
+}
+
+const mfdsSearchButton: FlexButton = { type: "button", height: "sm", style: "link", color: cardColors.forest,
+  action: { type: "uri", label: "食薬処 · 식약처 공식 검색", uri: MFDS_SEARCH } };
+
+function drugChoiceCard(choice: DrugChoices, partial: boolean, scoped: boolean) {
+  const labels = choice.products.map(({ name }) => name.replace(/\s*\([^()]*\)\s*$/u, ""));
+  const numbered = labels.some((label) => Array.from(label).length > 40) || new Set(labels).size < labels.length;
+  const actions: FlexButton[] = labels.map((label, index) => ({
+    type: "button", height: "sm", style: "secondary",
+    action: { type: "postback", label: numbered ? `候補 · 후보 ${index + 1}` : label, data: `ansim-drug:${choice.id}:${index}` },
+  }));
+  if (scoped) actions.push({
+    type: "button", height: "sm", style: "link", color: cardColors.forest,
+    action: { type: "postback", label: "この薬を撮り直す · 이 약 다시 찍기", data: `ansim-drug:${choice.id}:retake` },
+  });
+  return ansimCard({
+    tone: "drug",
+    title: partial ? "名前の一部のみ読み取り · 이름 일부만 읽음" : "薬の規格を確認 · 약품 함량 확인",
+    list: [`・${choice.name}`, ...(numbered ? labels.map((label, index) => `${index + 1}. ${label} (${choice.products[index].item_seq})`) : [])],
+    detail: labels.length
+      ? "箱の名前と含有量が同じ候補を選んでください。\n포장에 적힌 이름과 함량이 같은 후보를 골라 주세요."
+      : "名前と含有量が見えるように、この箱だけを撮ってください。\n이름과 함량이 보이도록 이 약 상자만 찍어 주세요.",
+    actions: [...actions, mfdsSearchButton],
+  }, scoped ? undefined : retakeDrug);
+}
+
 function drugPhotoAnswer(readings: DrugPhotoReading[], flex = false): Answer {
   const names = new Map<string, PhotoDrugLabel>();
   for (const reading of readings) {
-    const readName = photoDrugName(reading.name);
-    if (!/\p{L}/u.test(readName) || dosageDescription.test(key(readName))) continue;
+    const readName = photoReadName(reading);
+    if (!readName) continue;
     const label = photoDrugLabel(readName, reading.candidates ?? []);
     const identity = key(label.name);
     const previous = names.get(identity);
@@ -163,43 +201,24 @@ function drugPhotoAnswer(readings: DrugPhotoReading[], flex = false): Answer {
     .map(({ name, status }) => `・${name}${suffix[status]}`);
   const compare = "パッケージに書かれた名前と見比べてください。\n포장에 적힌 이름과 비교해 주세요.";
   const reading = readings.length === 1 ? readings[0] : null;
-  const readName = reading ? key(photoDrugName(reading.name)) : "";
-  const products = readName.length >= 3
-    ? [...new Map((reading?.products ?? [])
-      .filter((product) => /^\d{9}$/.test(product.item_seq) && key(photoDrugName(product.name)).startsWith(readName))
-      .map((product) => [product.item_seq, product])).values()].slice(0, 3) : [];
-  const choices = flex && products.length > 1 ? { id: randomUUID(), products } : undefined;
-  const choiceLabels = choices?.products.map(({ name }) => name.replace(/\s*\([^()]*\)\s*$/u, ""));
-  const longChoices = choiceLabels?.some((label) => Array.from(label).length > 40);
+  const choice = flex && reading ? drugChoices(reading, photoReadName(reading)) : null;
   const partial = [...names.values()].some(({ status }) => status === "partial");
-  const choiceTitle = partial
-    ? "名前の一部のみ読み取り · 이름 일부만 읽음"
-    : "薬の規格を確認 · 약품 함량 확인";
+  if (choice && choice.products.length > 1) {
+    return { messages: [drugChoiceCard(choice, partial, false)], outcome: "partial", choices: [choice] };
+  }
   if (flex) return {
     messages: [
       ansimCard({
-        tone: "drug",
-        title: choices ? choiceTitle : "読み取った薬の名前 · 사진에서 읽은 약 이름",
-        list: longChoices ? [...list, ...(choiceLabels ?? []).map((label, index) => `${index + 1}. ${label}`)] : list,
-        detail: choices ? "箱の名前と含有量が同じ候補を選んでください。\n포장에 적힌 이름과 함량이 같은 후보를 골라 주세요." : compare,
-        actions: choices && choiceLabels ? [
-          ...choiceLabels.map((label, index) => ({
-            type: "button" as const, height: "sm" as const, style: "secondary" as const,
-            action: { type: "postback" as const, label: longChoices ? `候補 · 후보 ${index + 1}` : label, data: `ansim-drug:${choices.id}:${index}` },
-          })),
-          { type: "button", height: "sm", style: "link", color: cardColors.forest,
-            action: { type: "uri", label: "食薬処 · 식약처 공식 검색", uri: MFDS_SEARCH } },
-        ] : undefined,
-      }, choices ? retakeDrug : undefined),
-      ...(!choices ? [ansimCard({
-          tone: "official", eyebrow: "公的な情報源 · 공식 출처", title: "食品医薬品安全処 · 식품의약품안전처",
-          detail: drugPhotoSource,
-          actions: [{ type: "button", height: "sm", style: "primary", color: cardColors.forest,
-            action: { type: "uri", label: "公式検索 · 공식 검색", uri: MFDS_SEARCH } }],
-        }, partial ? retakeDrug : undefined)] : []),
+        tone: "drug", title: "読み取った薬の名前 · 사진에서 읽은 약 이름", list, detail: compare,
+      }),
+      ansimCard({
+        tone: "official", eyebrow: "公的な情報源 · 공식 출처", title: "食品医薬品安全処 · 식품의약품안전처",
+        detail: drugPhotoSource,
+        actions: [{ type: "button", height: "sm", style: "primary", color: cardColors.forest,
+          action: { type: "uri", label: "公式検索 · 공식 검색", uri: MFDS_SEARCH } }],
+      }, partial ? retakeDrug : undefined),
     ],
-    outcome: choices || partial ? "partial" : "ok",
-    choices,
+    outcome: partial ? "partial" : "ok",
   };
   return {
     messages: [
@@ -208,6 +227,26 @@ function drugPhotoAnswer(readings: DrugPhotoReading[], flex = false): Answer {
     ],
     outcome: "ok",
   };
+}
+
+function drugPhotoCardMessages(cards: ReturnType<typeof ansimCard>[]): LineMessage[] {
+  const messages: LineMessage[] = [];
+  // At most ten products per photo and at most five messages in one LINE reply.
+  for (let index = 0; index < cards.length; index += 2) {
+    const first = cards[index];
+    const second = cards[index + 1];
+    if (!second) {
+      messages.push(first);
+      continue;
+    }
+    const contents: FlexBubble[] = [first.contents, second.contents];
+    messages.push({
+      type: "flex",
+      altText: Array.from(`${first.altText} / ${second.altText}`).slice(0, 180).join(""),
+      contents: { type: "carousel", contents },
+    });
+  }
+  return messages;
 }
 
 function textLookup(text: string): TextLookup | null {
@@ -292,6 +331,8 @@ function clinicMessages({ matches, addressed }: { matches: ClinicCandidate[]; ad
   ];
 }
 
+function drugMessage(info: DrugInfo, flex: true): ReturnType<typeof ansimCard>;
+function drugMessage(info: DrugInfo, flex?: boolean): LineMessage;
 function drugMessage(info: DrugInfo, flex = false): LineMessage {
   const { product } = info;
   const url = `https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=${product.item_seq}`;
@@ -396,25 +437,43 @@ export class AnsimAgent {
       const now = Date.now();
       const kind = pending && !pending.processing && pending.expires > now ? pending.kind : null;
       if (candidateSelection) {
-        const [, id, index] = /^ansim-drug:([a-f\d-]{36}):([0-2])$/u.exec(candidateSelection) ?? [];
-        const offered = id && kind === "drug" && pending?.choices?.id === id ? pending.choices : null;
-        const product = offered ? offered.products[Number(index)] : null;
+        const [, id, action] = /^ansim-drug:([a-f\d-]{36}):([0-2]|retake)$/u.exec(candidateSelection) ?? [];
+        const offered = kind === "drug" ? pending?.choices?.find((item) => item.id === id) : undefined;
+        if (offered && pending && action === "retake") {
+          pending.processing = true;
+          try {
+            await trace.step("reply", () => this.options.line.reply(event.replyToken, [ansimCard({
+              tone: "drug", title: offered.name, detail: "この薬の箱だけを撮ってください。\n이 약 상자만 다시 찍어 주세요.",
+            }, retakeDrug)]));
+            if (this.pendingPhotos.get(user) === pending) {
+              pending.retake = offered;
+              pending.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
+            }
+          } finally {
+            pending.processing = false;
+          }
+          outcome = "help";
+          return;
+        }
+        const product = offered?.products[Number(action)];
         if (product && pending) pending.processing = true;
-        const lookedUp = product ? await this.loadDrugInfo(product.item_seq, trace, product.name) : null;
-        const active = pending && this.pendingPhotos.get(user) === pending;
-        const info = active ? lookedUp : null;
-        if (product && active) {
-          pending.processing = false;
-          if (info) {
-            pending.choices = undefined;
+        try {
+          const lookedUp = product ? await this.loadDrugInfo(product.item_seq, trace, product.name) : null;
+          const active = pending && this.pendingPhotos.get(user) === pending;
+          const info = active ? lookedUp : null;
+          const messages: LineMessage[] = info
+            ? [{ ...drugMessage(info, this.options.flexCards), ...(!offered?.scoped ? { quickReply: retakeDrug } : {}) }]
+            : [{ type: "text", text: product && active ? unavailable : expiredChoices }];
+          await trace.step("reply", () => this.options.line.reply(event.replyToken, messages));
+          if (info && pending && this.pendingPhotos.get(user) === pending) {
+            pending.choices = pending.choices?.filter((item) => item.id !== id);
+            if (pending.retake?.id === id) pending.retake = undefined;
             pending.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
           }
+          outcome = info ? "ok" : "retry";
+        } finally {
+          if (product && pending) pending.processing = false;
         }
-        const messages: LineMessage[] = info
-          ? [{ ...drugMessage(info, this.options.flexCards), quickReply: retakeDrug }]
-          : [{ type: "text", text: product && active ? unavailable : expiredChoices, ...(active && kind === "drug" ? { quickReply: retakeDrug } : {}) }];
-        await trace.step("reply", () => this.options.line.reply(event.replyToken, messages));
-        outcome = info ? "ok" : "retry";
         return;
       }
       const drugPhotoAttempt = photoId && kind === "drug" ? pending : undefined;
@@ -437,14 +496,34 @@ export class AnsimAgent {
         answer = { messages: [this.welcomeMessage(true)], outcome: "help" };
       } else if (photoId || query) {
         void this.options.line.showLoading?.(user, 30);
-        answer = await this.answer(photoId, query, trace, kind)
-          .catch(() => ({ messages: [message(unavailable, true)], outcome: "unavailable" }));
+        answer = await this.answer(photoId, query, trace, kind, drugPhotoAttempt?.retake)
+          .catch(() => ({
+            messages: [drugPhotoAttempt?.retake ? { type: "text", text: unavailable, quickReply: retakeDrug } : message(unavailable, true)],
+            outcome: "unavailable",
+          }));
       } else {
         answer = { messages: [this.welcomeMessage()], outcome: "help" };
       }
+      try {
+        await trace.step("reply", () => this.options.line.reply(event.replyToken, answer.messages));
+      } catch (error) {
+        if (drugPhotoAttempt) drugPhotoAttempt.processing = false;
+        throw error;
+      }
       // A retry keeps the chosen route only if the user has not started another request.
       if (drugPhotoAttempt && this.pendingPhotos.get(user) === drugPhotoAttempt) {
-        if (answer.outcome === "partial" || answer.outcome === "retry" || answer.outcome === "unavailable") {
+        const target = drugPhotoAttempt.retake;
+        if (target) {
+          if (answer.outcome === "partial" || answer.outcome === "ok") {
+            drugPhotoAttempt.choices = [
+              ...(drugPhotoAttempt.choices ?? []).filter((item) => item.id !== target.id),
+              ...(answer.choices ?? []),
+            ];
+            drugPhotoAttempt.retake = undefined;
+          }
+          drugPhotoAttempt.processing = false;
+          drugPhotoAttempt.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
+        } else if (answer.outcome === "partial" || answer.outcome === "retry" || answer.outcome === "unavailable") {
           drugPhotoAttempt.choices = answer.choices;
           drugPhotoAttempt.processing = false;
           drugPhotoAttempt.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
@@ -452,14 +531,13 @@ export class AnsimAgent {
           this.pendingPhotos.delete(user);
         }
       }
-      await trace.step("reply", () => this.options.line.reply(event.replyToken, answer.messages));
       outcome = answer.outcome;
     } finally {
       trace.mark("total", outcome, start);
     }
   }
 
-  private async answer(photoId: string | null, query: TextLookup | null, trace: Trace, kind: PhotoKind | null): Promise<Answer> {
+  private async answer(photoId: string | null, query: TextLookup | null, trace: Trace, kind: PhotoKind | null, retake?: DrugChoices): Promise<Answer> {
     const { loadImage, clinicPhoto, drugPhoto } = this.options;
     const image = photoId && loadImage ? await loadImage(photoId, trace) : undefined;
     if (image && kind === "clinic" && clinicPhoto) {
@@ -474,19 +552,14 @@ export class AnsimAgent {
       const names = await trace.step("drug_photo", () => drugPhoto(image),
         (rows) => rows.length ? "ok" : "empty").catch(() => []);
       if (names.length) {
-        const exact = names.length === 1 ? names[0].exactProduct : null;
-        if (this.options.flexCards && exact && /^\d{9}$/.test(exact.item_seq)
-          && names[0].name.match(strengthLabel) && drugKey(names[0].name) === drugKey(exact.name)) {
-          const info = await this.loadDrugInfo(exact.item_seq, trace, exact.name);
-          if (info) return { messages: [drugMessage(info, true)], outcome: "ok" };
-        }
-        const answer = drugPhotoAnswer(names, this.options.flexCards);
+        const answer = await this.drugPhotos(names, trace, retake);
         if (answer.outcome !== "retry") return answer;
+        if (retake && names.some(photoReadName)) return answer;
       }
     }
     const reading = photoId && image !== null ? await this.options.readImage(photoId, trace, image) : null;
     if (photoId && kind === "drug") {
-      return drugPhotoAnswer(reading ? localPhotoDrugReadings(reading) : [], this.options.flexCards);
+      return this.drugPhotos(reading ? localPhotoDrugReadings(reading) : [], trace, retake);
     }
     const input = reading?.replace(/\s+/g, " ").trim() ?? query?.input;
     if (!input) return { messages: [message(retry, true)], outcome: "retry" };
@@ -535,6 +608,43 @@ export class AnsimAgent {
     },
       (results) => results.some((row) => row.status === "found" && row.item_seq) ? "ok" : "empty");
     return this.drugAnswer(names, matches, drugLookup, trace);
+  }
+
+  private async drugPhotos(readings: DrugPhotoReading[], trace: Trace, retake?: DrugChoices): Promise<Answer> {
+    if (!this.options.flexCards) return drugPhotoAnswer(readings);
+    const distinct = new Map<string, { reading: DrugPhotoReading; name: string }>();
+    for (const reading of readings) {
+      const name = photoReadName(reading);
+      const identity = drugKey(reading.name);
+      if (name && (!distinct.has(identity) || reading.exactProduct)) distinct.set(identity, { reading, name });
+    }
+    const products = [...distinct.values()].slice(0, MAX_DRUG_PHOTO_NAMES);
+    if (retake) {
+      const stem = key(retake.name);
+      const readStem = key(products[0]?.name ?? "");
+      const sameName = drugNameEnding.test(retake.name) ? readStem === stem : readStem.startsWith(stem);
+      if (products.length !== 1 || !sameName) {
+        return { messages: [{ type: "text", text: retakeMismatch, quickReply: retakeDrug }], outcome: "retry" };
+      }
+    }
+    if (!products.length) return drugPhotoAnswer(readings, true);
+
+    const results = await Promise.all(products.map(async ({ reading, name }) => {
+      const exact = reading.exactProduct;
+      if (exact && /^\d{9}$/.test(exact.item_seq) && reading.name.match(strengthLabel)
+        && drugKey(reading.name) === drugKey(exact.name)) {
+        const info = await this.loadDrugInfo(exact.item_seq, trace, exact.name);
+        if (info) return { card: drugMessage(info, true) };
+      }
+      const choices = { ...drugChoices(reading, name), scoped: true };
+      const partial = photoDrugLabel(name, reading.candidates ?? []).status === "partial";
+      return { card: drugChoiceCard(choices, partial, true), choices };
+    }));
+    if (!retake && products.length === 1 && results[0].choices) {
+      return drugPhotoAnswer(readings, true);
+    }
+    const choices = results.flatMap((result) => result.choices ? [result.choices] : []);
+    return { messages: drugPhotoCardMessages(results.map(({ card }) => card)), outcome: choices.length ? "partial" : "ok", choices };
   }
 
   private loadDrugInfo(code: string, trace: Trace, expectedName?: string) {

@@ -1,4 +1,4 @@
-import type { FlexBox, FlexButton, FlexComponent, FlexText, LineMessage } from "../line-agent/line/types";
+import type { FlexBox, FlexBubble, FlexButton, FlexComponent, FlexText, LineMessage } from "../line-agent/line/types";
 
 export const MFDS_SEARCH = "https://nedrug.mfds.go.kr/searchDrug";
 export const DRUG_INFO_LABEL = "医薬品の公式情報 · 의약품 공식 정보";
@@ -18,7 +18,7 @@ function text(value: string, size: FlexText["size"], color: string, bold = false
   return { type: "text", text: value, size, color, wrap: true, ...(bold ? { weight: "bold" } : {}) };
 }
 
-export function ansimCard(card: Card, quickReply?: LineMessage["quickReply"]): LineMessage {
+export function ansimCard(card: Card, quickReply?: LineMessage["quickReply"]): Extract<LineMessage, { type: "flex" }> & { contents: FlexBubble } {
   const fill = card.tone === "drug" ? cardColors.sand : card.tone === "guide" ? cardColors.paper : cardColors.mint;
   const header: FlexBox = {
     type: "box", layout: "vertical", paddingAll: "14px", spacing: "xs", backgroundColor: fill,

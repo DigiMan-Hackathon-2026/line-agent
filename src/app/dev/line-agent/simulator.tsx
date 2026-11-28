@@ -209,8 +209,16 @@ function BotMessage({ message, onAction, expandDrugCard = false }: { message: Me
     return <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-white px-3 py-2 text-sm text-[#504e49]">{message.text}</div>;
   }
   const bubbles = message.contents.type === "carousel" ? (message.contents.contents as Node[]) : [message.contents];
-  const drug = expandDrugCard && message.altText.startsWith(`${DRUG_INFO_LABEL} · `) && message.contents.type === "bubble"
-    ? message.contents : null;
+  return (
+    <div className={expandDrugCard ? "grid gap-2 pb-1" : "flex gap-2 overflow-x-auto pb-1"} aria-label={message.altText}>
+      {bubbles.map((bubble, index) => <BotBubble key={index} bubble={bubble} onAction={onAction} expandDrugCard={expandDrugCard} />)}
+    </div>
+  );
+}
+
+function BotBubble({ bubble, onAction, expandDrugCard }: { bubble: Node; onAction: (action: Action) => void; expandDrugCard: boolean }) {
+  const drug = expandDrugCard && Array.isArray(bubble.header?.contents) && bubble.header.contents[0]?.text === DRUG_INFO_LABEL
+    ? bubble : null;
   if (drug?.header && Array.isArray(drug.body?.contents)) {
     const sourceLinks = drug.body.contents.filter((node) => node.type === "button" && node.action?.type === "uri");
     const details = drug.body.contents.filter((node) => !sourceLinks.includes(node));
@@ -233,22 +241,18 @@ function BotMessage({ message, onAction, expandDrugCard = false }: { message: Me
     );
   }
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1" aria-label={message.altText}>
-      {bubbles.map((bubble, index) => (
-        <div key={index} className={`${bubble.size === "giga" ? "w-[min(100%,22rem)]" : "w-64"} shrink-0 overflow-hidden rounded-2xl bg-white text-sm`}>
-          {[bubble.header, bubble.hero, bubble.body, bubble.footer].map((part, i) =>
-            part?.type === "image" && part.url ? (
-              // eslint-disable-next-line @next/next/no-img-element -- mirrors LINE's remote hero image
-              <img key={i} src={part.url} alt="" className="block aspect-[20/9] w-full object-cover" />
-            ) :
-            part ? (
-              <div key={i} className={part.backgroundColor || part.paddingAll ? "" : "px-3 py-2"}>
-                <FlexNode node={part} onAction={onAction} />
-              </div>
-            ) : null,
-          )}
-        </div>
-      ))}
+    <div className={`${bubble.size === "giga" ? "w-[min(100%,22rem)]" : "w-64"} shrink-0 overflow-hidden rounded-2xl bg-white text-sm`}>
+      {[bubble.header, bubble.hero, bubble.body, bubble.footer].map((part, i) =>
+        part?.type === "image" && part.url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- mirrors LINE's remote hero image
+          <img key={i} src={part.url} alt="" className="block aspect-[20/9] w-full object-cover" />
+        ) :
+        part ? (
+          <div key={i} className={part.backgroundColor || part.paddingAll ? "" : "px-3 py-2"}>
+            <FlexNode node={part} onAction={onAction} />
+          </div>
+        ) : null,
+      )}
     </div>
   );
 }
