@@ -95,6 +95,15 @@ describe("찍으면 안심 LINE flow", () => {
     expect(JSON.stringify(agent.welcomeMessage())).toMatch(/한국 약과 클리닉 확인.*ansim:photo:clinic.*ansim:photo:drug/u);
   });
 
+  it("offers the native camera and the photo picker in both photo modes", async () => {
+    const { agent, line } = setup(null, null, { flexCards: true });
+    for (const mode of ["clinic", "drug"] as const) {
+      await selectPhoto(agent, mode, `mode-${mode}`);
+      expect(line.sent.at(-1)?.message.quickReply?.items.map(({ action }) => action.type))
+        .toEqual(["camera", "cameraRoll"]);
+    }
+  });
+
   it("lets the owner choose an official candidate or retake without reselecting the drug mode", async () => {
     const alternative = { name: "타이레놀정650밀리그램", item_seq: "202100001" };
     const scan = vi.fn<NonNullable<DrugLookup["photo"]>>()
@@ -537,16 +546,19 @@ describe("찍으면 안심 LINE flow", () => {
     await agent.handleEvent({ ...image("drug-button"), type: "postback", postback: { data: "ansim:photo:drug" } });
     expect(line.sent.at(-1)?.message).toMatchObject({
       type: "flex", altText: expect.stringContaining("약 포장 사진 보내기"),
-      quickReply: { items: [{ action: { type: "cameraRoll", label: "写真を選ぶ · 사진 고르기" } }] },
+      quickReply: { items: [
+        { action: { type: "camera", label: "撮影する · 사진 찍기" } },
+        { action: { type: "cameraRoll", label: "写真を選ぶ · 사진 고르기" } },
+      ] },
     });
     const notice = line.sent.at(-1)?.message;
     const detail = notice?.type === "flex" && notice.contents.type === "bubble" ? notice.contents.body.contents[0] : null;
     expect(detail).toMatchObject({
       type: "text",
-      text: expect.stringContaining("写真を1枚選んでください。\n処方箋や個人情報"),
+      text: expect.stringContaining("写真を1枚送ってください。\n処方箋や個人情報"),
     });
     expect(detail).toMatchObject({
-      text: expect.stringContaining("사진 한 장을 골라 주세요.\n처방전이나 개인정보"),
+      text: expect.stringContaining("사진 한 장을 보내 주세요.\n처방전이나 개인정보"),
     });
     expect(detail).toMatchObject({ text: expect.stringContaining("Gemini가 사진을 읽어요.") });
     expect(loadImage).not.toHaveBeenCalled();

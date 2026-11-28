@@ -59,12 +59,12 @@ type Answer = { messages: LineMessage[]; outcome: Outcome; choices?: DrugChoices
 const photoNotice = {
   clinic: {
     title: "広告の写真を送る · 광고 사진 보내기",
-    detail: "クリニック名と住所が見える写真を1枚選んでください。\n個人情報は隠してください。\n\n병원 이름과 주소가 보이는 사진 한 장을 골라 주세요.\n개인정보는 가려 주세요.",
+    detail: "クリニック名と住所が見える写真を1枚送ってください。\n個人情報は隠してください。\n\n병원 이름과 주소가 보이는 사진 한 장을 보내 주세요.\n개인정보는 가려 주세요.",
     external: "画像は外部AIで読み取ります。\n외부 AI가 사진을 읽어요.",
   },
   drug: {
     title: "薬の箱の写真を送る · 약 포장 사진 보내기",
-    detail: "薬の名前と含有量（mgなど）が見える写真を1枚選んでください。\n処方箋や個人情報の写った写真は送らないでください。\n\n약 이름과 함량(mg 등)이 보이는 사진 한 장을 골라 주세요.\n처방전이나 개인정보가 보이는 사진은 보내지 마세요.",
+    detail: "薬の名前と含有量（mgなど）が見える写真を1枚送ってください。\n処方箋や個人情報の写った写真は送らないでください。\n\n약 이름과 함량(mg 등)이 보이는 사진 한 장을 보내 주세요.\n처방전이나 개인정보가 보이는 사진은 보내지 마세요.",
     external: "画像はGeminiで読み取ります。\nGemini가 사진을 읽어요.",
   },
 };
@@ -425,9 +425,10 @@ export class AnsimAgent {
     const { title, detail, external } = photoNotice[kind];
     const reader = kind === "clinic" ? this.options.clinicPhoto : this.options.drugPhoto;
     const instructions = reader ? `${detail}\n\n${external}` : detail;
-    const quickReply = { items: [{
-      type: "action" as const, action: { type: "cameraRoll" as const, label: "写真を選ぶ · 사진 고르기" },
-    }] };
+    const quickReply: LineMessage["quickReply"] = { items: [
+      { type: "action", action: { type: "camera", label: "撮影する · 사진 찍기" } },
+      { type: "action", action: { type: "cameraRoll", label: "写真を選ぶ · 사진 고르기" } },
+    ] };
     return this.options.flexCards
       ? ansimCard({ tone: kind, title, detail: instructions }, retaking ? retakePhoto : quickReply)
       : { type: "text", text: `${title}\n\n${instructions}`, quickReply };
