@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecordingLineGateway } from "../line-agent/line/client";
-import type { LineEvent, LineMessage } from "../line-agent/line/types";
+import type { FlexComponent, LineAction, LineEvent, LineMessage } from "../line-agent/line/types";
 import { MemoryAgentStore } from "../line-agent/store";
 import { kusuriLookup } from "./adapters.server";
 import { AnsimAgent, type DrugLookup, type MatchingLookup } from "./agent";
@@ -59,8 +59,11 @@ function bubbles(message: LineMessage) {
 }
 
 function candidateActions(message: LineMessage) {
-  return bubbles(message).flatMap(({ body }) => body.contents.flatMap((node) =>
-    node.type === "button" && node.action.type === "postback" ? [node.action] : []));
+  const postbacks = (node: FlexComponent): Extract<LineAction, { type: "postback" }>[] => {
+    if (node.type === "box") return node.contents.flatMap(postbacks);
+    return node.type === "button" && node.action.type === "postback" ? [node.action] : [];
+  };
+  return bubbles(message).flatMap(({ body }) => postbacks(body));
 }
 
 function chooseDrug(id: string, data: string, userId = "user"): LineEvent {
@@ -114,11 +117,11 @@ describe("찍으면 안심 LINE flow", () => {
     });
     await agent.handleEvent(textEvent("choose-mode", "薬の箱の写真を確認 · 약 포장 사진 확인"));
     await agent.handleEvent(image("partial-name"));
+    const summary = line.sent.at(-1)!.message;
+    expect(JSON.stringify(summary)).toContain("이름 일부만 읽음");
+    const [review] = candidateActions(summary);
+    await agent.handleEvent(chooseDrug("review", review.data));
     const card = line.sent.at(-1)!.message;
-    expect(card).toMatchObject({
-      altText: expect.stringContaining("이름 일부만 읽음"),
-      quickReply: { items: [{ type: "action", action: { type: "camera", label: "撮り直す · 다시 찍기" } }] },
-    });
     expect(JSON.stringify(card)).toContain("https://nedrug.mfds.go.kr/searchDrug");
     const [first, second] = candidateActions(card);
     expect([first.label, second.label]).toEqual(["타이레놀정500밀리그람", alternative.name]);
@@ -134,6 +137,8 @@ describe("찍으면 안심 LINE flow", () => {
     await agent.handleEvent(image("retake-exact"));
     expect(scan).toHaveBeenCalledTimes(2);
     expect(info).toHaveBeenCalledTimes(2);
+    const [official] = candidateActions(line.sent.at(-1)!.message);
+    await agent.handleEvent(chooseDrug("open-retaken-official", official.data));
     expect(JSON.stringify(line.sent.at(-1)?.message)).toContain(`itemSeq=${item.item_seq}`);
   });
 
@@ -227,7 +232,7 @@ describe("찍으면 안심 LINE flow", () => {
     expect(line.sent.at(-1)!.message).toMatchObject({ type: "text", text: expect.stringContaining("선택 시간이 지났어요") });
   });
 
-  it("keeps unverified products in separate cards with official search and retake actions", async () => {
+  it("lists all unverified products in one card with official search and retake actions", async () => {
     const { agent, line, match, info } = setup(null, null, {
       flexCards: true, loadImage: async () => Buffer.from("image"),
       drugPhoto: async () => [
@@ -239,16 +244,12 @@ describe("찍으면 안심 LINE flow", () => {
     const before = line.sent.length;
     await agent.handleEvent(image("drug-photo"));
     const reply = line.sent.slice(before).map(({ message }) => message);
-    expect(reply).toHaveLength(2);
-    const cards = reply.flatMap(bubbles).map((bubble) => JSON.stringify(bubble));
-    expect(cards).toHaveLength(3);
-    expect(cards[0]).toContain("타이레놀정");
-    expect(cards[1]).toContain("가스모틴정");
-    expect(cards[2]).toContain("테스트약소");
-    expect(cards[2]).toContain("이름 일부만 읽음");
-    expect(cards[2]).not.toMatch(/테스트약소아용시럽|테스트약소프트캡슐/);
-    expect(cards.join("")).not.toMatch(/500mg|5mg/);
-    expect(cards.every((card) => card.includes("https://nedrug.mfds.go.kr/searchDrug"))).toBe(true);
+    expect(reply).toHaveLength(1);
+    expect(reply[0]).toMatchObject({ type: "flex", contents: { type: "bubble" } });
+    const card = JSON.stringify(reply[0]);
+    expect(card).toMatch(/타이레놀정.*가스모틴정.*테스트약소.*이름 일부만 읽음/u);
+    expect(card).not.toMatch(/테스트약소아용시럽|테스트약소프트캡슐|500mg|5mg/u);
+    expect(card.match(/https:\/\/nedrug\.mfds\.go\.kr\/searchDrug/gu)).toHaveLength(1);
     expect(reply.flatMap(candidateActions).every(({ data }) => data.endsWith(":retake"))).toBe(true);
     expect(match).not.toHaveBeenCalled();
     expect(info).not.toHaveBeenCalled();
@@ -278,11 +279,13 @@ describe("찍으면 안심 LINE flow", () => {
     await selectPhoto(agent, "drug", "batch-mode");
     await agent.handleEvent(image("batch"));
     const batch = line.sent.slice(1).map(({ message }) => message);
-    expect(batch.flatMap(bubbles)).toHaveLength(3);
+    expect(batch).toHaveLength(1);
     expect(info.mock.calls).toEqual([[item.item_seq]]);
+    expect(JSON.stringify(batch[0])).toContain("타이레놀정500밀리그람");
     expect(JSON.stringify(batch[0])).toContain(`itemSeq=${item.item_seq}`);
-    const pickB = candidateActions(batch[0]).find(({ label }) => label === labelB.name)!;
-    const retakeC = candidateActions(batch[1]).find(({ data }) => data.endsWith(":retake"))!;
+    const [officialA, reviewB, retakeC] = candidateActions(batch[0]);
+    await agent.handleEvent(chooseDrug("review-b", reviewB.data));
+    const pickB = candidateActions(line.sent.at(-1)!.message).find(({ label }) => label === labelB.name)!;
 
     await agent.handleEvent(chooseDrug("retake-other-user", retakeC.data, "another-user"));
     expect(readImage).not.toHaveBeenCalled();
@@ -292,15 +295,18 @@ describe("찍으면 안심 LINE flow", () => {
     expect(line.sent.at(-1)?.message).toMatchObject({ type: "text", text: expect.stringContaining("그 약 상자만") });
     expect(info.mock.calls).toEqual([[item.item_seq]]);
     await agent.handleEvent(image("right-retake"));
+    const [officialC] = candidateActions(line.sent.at(-1)!.message);
+    await agent.handleEvent(chooseDrug("open-c-after-retake", officialC.data));
     expect(JSON.stringify(line.sent.at(-1)?.message)).toContain(`itemSeq=${labelC.item_seq}`);
     await agent.handleEvent(chooseDrug("pick-b-after-retake", pickB.data));
     expect(JSON.stringify(line.sent.at(-1)?.message)).toContain(`itemSeq=${labelB.item_seq}`);
-    expect(info.mock.calls).toEqual([[item.item_seq], [labelC.item_seq], [labelB.item_seq]]);
+    await agent.handleEvent(chooseDrug("open-a-after-retake", officialA.data));
+    expect(JSON.stringify(line.sent.at(-1)?.message)).toContain(`itemSeq=${item.item_seq}`);
+    expect(info.mock.calls).toEqual([[item.item_seq], [labelC.item_seq], [labelC.item_seq], [labelB.item_seq], [item.item_seq]]);
     expect(readImage).not.toHaveBeenCalled();
-    expect(JSON.stringify(line.sent.slice(1, 3).map(({ message }) => message))).toEqual(JSON.stringify(batch));
   });
 
-  it("packs ten recognized products into at most five replies", async () => {
+  it("fits ten recognized products in one LINE bubble", async () => {
     const { agent, line } = setup(null, null, {
       flexCards: true, loadImage: async () => Buffer.from("image"),
       drugPhoto: async () => Array.from({ length: 11 }, (_, index) => ({ name: `테스트약품${index}정` })),
@@ -308,10 +314,10 @@ describe("찍으면 안심 LINE flow", () => {
     await selectPhoto(agent, "drug", "large-batch-mode");
     await agent.handleEvent(image("large-batch"));
     const reply = line.sent.slice(1).map(({ message }) => message);
-    expect(reply).toHaveLength(5);
-    expect(reply.flatMap(bubbles)).toHaveLength(10);
+    expect(reply).toHaveLength(1);
+    expect(reply[0]).toMatchObject({ type: "flex", contents: { type: "bubble" } });
     expect(reply.flatMap(candidateActions)).toHaveLength(10);
-    expect(reply.every((message) => Buffer.byteLength(JSON.stringify(message)) < 50_000)).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(bubbles(reply[0])[0]))).toBeLessThan(30_000);
   });
 
   it("keeps separately read strengths attached to the correct Kusuri photo product", async () => {
@@ -334,10 +340,13 @@ describe("찍으면 안심 LINE flow", () => {
     await selectPhoto(agent, "drug", "split-strength-mode");
     await agent.handleEvent(image("split-strength"));
     expect(info.mock.calls).toEqual([[small.item_seq], [large.item_seq]]);
-    const cards = bubbles(line.sent.at(-1)!.message).map((bubble) => JSON.stringify(bubble));
-    expect(cards).toHaveLength(2);
-    expect(cards[0]).toContain(`itemSeq=${small.item_seq}`);
-    expect(cards[1]).toContain(`itemSeq=${large.item_seq}`);
+    const summary = line.sent.at(-1)!.message;
+    expect(JSON.stringify(summary)).toMatch(/가상약정5밀리그램.*가상약정10밀리그램/u);
+    const [openSmall, openLarge] = candidateActions(summary);
+    await agent.handleEvent(chooseDrug("open-small", openSmall.data));
+    expect(JSON.stringify(line.sent.at(-1)?.message)).toContain(`itemSeq=${small.item_seq}`);
+    await agent.handleEvent(chooseDrug("open-large", openLarge.data));
+    expect(JSON.stringify(line.sent.at(-1)?.message)).toContain(`itemSeq=${large.item_seq}`);
   });
 
   it("sends only the selected photo type to a team reader and keeps clinic results provisional", async () => {
@@ -608,9 +617,9 @@ describe("찍으면 안심 LINE flow", () => {
     await agent.handleEvent(image("fallback-drug-photo"));
     expect(drugPhoto).toHaveBeenCalledExactlyOnceWith(bytes);
     expect(readImage).toHaveBeenCalledExactlyOnceWith("fallback-drug-photo", expect.anything(), bytes);
-    expect(line.sent).toHaveLength(3);
-    const drugCard = JSON.stringify(line.sent.slice(1).map(({ message }) => message));
-    for (const name of ["펠루비에스정", "레마이드정", "코대원정", "엘도테인정"]) expect(drugCard).toContain(`・${name}`);
+    expect(line.sent).toHaveLength(2);
+    const drugCard = JSON.stringify(line.sent[1]?.message);
+    for (const name of ["펠루비에스정", "레마이드정", "코대원정", "엘도테인정"]) expect(drugCard).toContain(`"text":"${name}"`);
     expect(drugCard).not.toMatch(/필름코팅정|원형정|일동아목시실린수화/);
     expect(drugCard).toContain("https://nedrug.mfds.go.kr/searchDrug");
   });

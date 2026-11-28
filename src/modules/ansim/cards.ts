@@ -11,7 +11,7 @@ type Card = {
   eyebrow?: string;
   title: string;
   titleLink?: { label: string; uri: string };
-  rows?: { label: string; value: string }[];
+  rows?: { label: string; value: string; action?: FlexButton; sourceUrl?: string }[];
   list?: string[];
   detail?: string;
   actions?: FlexButton[];
@@ -33,11 +33,15 @@ export function ansimCard(card: Card, quickReply?: LineMessage["quickReply"]): E
     ],
   };
   const contents: FlexComponent[] = [];
-  for (const { label, value } of card.rows ?? []) {
+  for (const { label, value, action, sourceUrl } of card.rows ?? []) {
     if (contents.length) contents.push({ type: "separator", color: "#E2E9DF" });
+    const description = sourceUrl
+      ? { ...text(label, "xs", cardColors.muted), decoration: "underline" as const, action: { type: "uri" as const, label, uri: sourceUrl } }
+      : text(label, "xs", cardColors.muted);
+    const name = text(value, "sm", cardColors.forest, true);
     contents.push({
       type: "box", layout: "vertical", spacing: "xs",
-      contents: [text(label, "xs", cardColors.muted), text(value, "sm", cardColors.forest, true)],
+      contents: action ? [name, description, action] : [description, name],
     });
   }
   if (card.list?.length) {
