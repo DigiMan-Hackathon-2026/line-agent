@@ -3,6 +3,7 @@ import "server-only";
 import { createHmac, randomUUID } from "node:crypto";
 import { DiningAgent } from "./agent";
 import { AnsimAgent } from "../ansim/agent";
+import { CLINIC_CALL_PREFIX, ClinicCalls, clinicCallProxy } from "../ansim/clinic-calls";
 import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup } from "../ansim/matching.server";
 import { ansimImageReader } from "../ansim/ocr.server";
 import { ansimReporter } from "../ansim/telemetry.server";
@@ -17,7 +18,7 @@ import { getRuntimeDatabasePool } from "../../db/runtime.server";
 import { PostgresAgentStore } from "./postgres-store";
 import { fetchLineImage, readImageText } from "./ocr.server";
 import { MemoryAgentStore, type AgentStore } from "./store";
-import { KatCloudCallPlacer, SimulatedCallPlacer, TwilioCallPlacer, type CallFinished, type CallPlacer } from "./telephony";
+import { CallPlacementRejected, KatCloudCallPlacer, SimulatedCallPlacer, toKoreanDomestic, TwilioCallPlacer, type CallFinished, type CallPlacer } from "./telephony";
 import { RoutedTravelProvider } from "./travel";
 import { readAdminAccessConfig } from "../admin/access";
 import { PhoneBook, resolvePhone } from "../admin/call-targets/phone-book";
@@ -49,6 +50,8 @@ export type LineAgentRuntime = {
   board: CallBoard;
   /** Routes a call result to the agent that owns the conversation. */
   finishCall(result: CallFinished): Promise<void>;
+  clinicCalls: ClinicCalls | null;
+  clinicCallToken: string | null;
   attemptToken(attemptId: string): string;
   /** Numbers operators manage in /admin/phones (same database as the store). */
   callTargets: CallTargetStore;
@@ -116,6 +119,13 @@ function createRuntime(): LineAgentRuntime {
   const board = new CallBoard();
   const finishCall = async (result: CallFinished) => {
     board.finished(result.attemptId, "transcript" in result ? result.transcript : null);
+    if (result.attemptId.startsWith(CLINIC_CALL_PREFIX)) {
+      if (clinicCalls) {
+        await recorder.finished(result, null, board.get(result.attemptId));
+        await clinicCalls.finish(result);
+      }
+      return;
+    }
     const request = await store.findByAttempt(result.attemptId);
     if (request?.replyTarget.startsWith(SIMULATOR_PREFIX)) await simulator.handleCallFinished(result);
     // Read again: the agent has just classified the call and stored its outcome.
@@ -150,7 +160,6 @@ function createRuntime(): LineAgentRuntime {
   const placer = (): CallPlacer | null => onBoard(carrier());
   const carrier = (): CallPlacer | null => {
     if (config.calls === "simulator") return new SimulatedCallPlacer(finishCall, config.simulatedCallDelayMs, config.simulatedScripts, (attemptId, turns) => board.live(attemptId, turns));
-    const statusUrl = (attemptId: string) => `${config.origin}/api/v1/integrations/voice/attempts/${attemptId}/status?t=${attemptToken(attemptId)}`;
     const phoneFor = (ref: string) => resolvePhone(phoneBook, config.phoneAllowlist, ref);
     if (config.calls === "twilio" && config.twilio && config.bridge) {
       return new TwilioCallPlacer({ ...config.twilio, bridgeHost: config.bridge.host }, phoneFor, attemptToken, statusUrl);
@@ -160,6 +169,9 @@ function createRuntime(): LineAgentRuntime {
     }
     return null;
   };
+  function statusUrl(attemptId: string) {
+    return `${config.origin}/api/v1/integrations/voice/attempts/${attemptId}/status?t=${attemptToken(attemptId)}`;
+  }
 
   const simulatorCalls: SimulatorCall[] = [];
   const keepSimulatorCall = (call: SimulatorCall) => {
@@ -183,6 +195,55 @@ function createRuntime(): LineAgentRuntime {
 
   const accessToken = config.accessToken;
   const realLine: LineGateway = accessToken ? new LineMessagingClient(accessToken) : new RecordingLineGateway(clock);
+  const clinicCallMode = process.env.ANSIM_CLINIC_CALLS;
+  const clinicCallToken = clinicCallMode && process.env.LINE_AGENT_KEY_SECRET
+    ? createHmac("sha256", config.keySecret).update("ansim:clinic-call-operator").digest("base64url") : null;
+  const clinicCarrier = config.calls === "kat" && config.kat && config.bridge
+    ? { ...config.kat, bridgeHost: config.bridge.host } : null;
+  const clinicTarget = async (clinicRef: string) => {
+    if ((await switches.current("ai_calls"))?.enabled === false) return null;
+    const targets = (await callTargets.list()).filter((target) =>
+      target.kind === "clinic" && target.clinicRef === clinicRef && target.callable && target.consent === "consented"
+      && toKoreanDomestic(target.phone) !== null);
+    return targets.length === 1 ? targets[0]! : null;
+  };
+  const clinicCalls = clinicCallMode === "operator" && clinicCallToken && adminDatabase && clinicCarrier && accessToken
+    ? new ClinicCalls({
+      db: adminDatabase, line: realLine, target: clinicTarget, log: (event) => log(event, {}),
+      async place(attemptId, clinicName, clinicRef, phoneRef) {
+        const target = await clinicTarget(clinicRef);
+        if (!target || target.phoneRef !== phoneRef) throw new CallPlacementRejected(CALLS_STOPPED_MESSAGE);
+        const dial = new KatCloudCallPlacer(clinicCarrier, (ref) => ref === target.phoneRef ? target.phone : null, attemptToken, statusUrl);
+        board.placed(attemptId, clinicName, false, false);
+        await recorder.started({ attemptId, phoneRef, targetName: clinicName }, dial.kind, target.phone);
+        try {
+          const current = await clinicTarget(clinicRef);
+          if (current?.id !== target.id || current?.revision !== target.revision) {
+            throw new CallPlacementRejected(CALLS_STOPPED_MESSAGE);
+          }
+          const callId = await dial.dial(attemptId, phoneRef);
+          board.phase(attemptId, "ringing");
+          await recorder.placed(attemptId, callId);
+        } catch (error) {
+          if (error instanceof CallPlacementRejected) {
+            board.phase(attemptId, "failed");
+            await recorder.failedToPlace(attemptId, error);
+          }
+          throw error;
+        }
+      },
+    }) : null;
+  if (clinicCalls) {
+    const sweep = async () => {
+      for (const attemptId of await clinicCalls.sweep()) {
+        board.finished(attemptId, null);
+        await recorder.finished({ attemptId, lost: true }, null, board.get(attemptId));
+      }
+    };
+    setInterval(() => void sweep().catch(() => log("ansim.clinic_call_sweep_failed", {})), 30_000).unref();
+  }
+  const clinicCallGateway = clinicCallMode === "proxy" && clinicCallToken && accessToken
+    ? clinicCallProxy(clinicCallToken) : undefined;
   const clinics = clinicCatalog(process.env.ANSIM_CLINIC_CATALOG);
   const drugs = kusuriLookup(process.env.ANSIM_KUSURI_URL);
   const matching = chikumyeonLookup(process.env.ANSIM_MATCHING_URL);
@@ -210,9 +271,9 @@ function createRuntime(): LineAgentRuntime {
   const photoSimulator = process.env.ANSIM_SIMULATOR === "photos"
     ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : null;
   const runtime: LineAgentRuntime = {
-    config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
+    config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, clinicCalls, clinicCallToken, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
     lineEvents: new AnsimAgent({
-      ...ansimOptions(realLine, loadLineImage), flexCards: process.env.ANSIM_CARD_STYLE === "flex",
+      ...ansimOptions(realLine, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
       drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report,
     }),
     simulatorEvents: photoSimulator ?? simulator,

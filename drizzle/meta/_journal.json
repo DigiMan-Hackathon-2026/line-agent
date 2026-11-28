@@ -92,6 +92,13 @@
       "when": 1795893743925,
       "tag": "0012_admin_switch_events",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795897690687,
+      "tag": "0013_ansim_clinic_calls",
+      "breakpoints": true
     }
   ]
 }

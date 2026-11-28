@@ -110,3 +110,22 @@ export const adminSwitchEvents = pgTable(
     index("admin_switch_events_key_idx").on(table.key, table.at),
   ],
 );
+
+export const ansimClinicCalls = pgTable("ansim_clinic_calls", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull(),
+  clinicRef: text("clinic_ref").notNull(),
+  clinicName: text("clinic_name").notNull(),
+  address: text("address").notNull(),
+  phoneRef: text("phone_ref").notNull(),
+  state: text("state").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  result: jsonb("result").$type<{ status: string; hours?: string }>(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  notifiedAt: timestamp("notified_at", { withTimezone: true }),
+}, (table) => [
+  check("ansim_clinic_calls_state_ck", sql`${table.state} in ('offered', 'reviewed', 'calling', 'cancelled', 'finished')`),
+  uniqueIndex("ansim_clinic_calls_user_active_uq").on(table.userId).where(sql`${table.state} = 'calling'`),
+  uniqueIndex("ansim_clinic_calls_branch_active_uq").on(table.clinicRef).where(sql`${table.state} = 'calling'`),
+  index("ansim_clinic_calls_expires_idx").on(table.expiresAt),
+]);

@@ -3,7 +3,7 @@ import type { LineMessage } from "./types";
 
 export interface LineGateway {
   reply(replyToken: string, messages: LineMessage[]): Promise<void>;
-  push(to: string, messages: LineMessage[]): Promise<void>;
+  push(to: string, messages: LineMessage[], retryKey?: string): Promise<void>;
   /** Typing indicator in a 1:1 chat while the agent works (best effort). */
   showLoading?(userId: string, seconds: number): Promise<void>;
 }
@@ -26,16 +26,22 @@ export class LineMessagingClient implements LineGateway {
     await this.send(`${API}/reply`, { replyToken, messages: messages.slice(0, 5) });
   }
 
-  async push(to: string, messages: LineMessage[]): Promise<void> {
+  async push(to: string, messages: LineMessage[], retryKey?: string): Promise<void> {
+    if (retryKey && messages.length > 5) throw new Error("A retried LINE push can contain at most five messages");
     for (const batch of chunks(messages, 5)) {
-      const retryKey = randomUUID();
+      const key = retryKey ?? randomUUID();
+      let accepted = false;
       for (let attempt = 0; attempt < 3; attempt++) {
-        const status = await this.send(`${API}/push`, { to, messages: batch }, retryKey).catch(() => 0);
+        const status = await this.send(`${API}/push`, { to, messages: batch }, key).catch(() => 0);
         // 409 = this retry key was already accepted.
-        if ((status >= 200 && status < 300) || status === 409) break;
+        if ((status >= 200 && status < 300) || status === 409) {
+          accepted = true;
+          break;
+        }
         if (status >= 400 && status < 500 && status !== 429) throw new Error(`LINE push failed (${status})`);
         await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
       }
+      if (retryKey && !accepted) throw new Error("LINE push could not be confirmed");
     }
   }
 

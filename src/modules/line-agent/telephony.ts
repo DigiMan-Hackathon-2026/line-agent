@@ -5,6 +5,7 @@ import type { TranscriptTurn } from "./outcome";
 import { formatKoreanSpokenTime } from "./time";
 
 export type CallJob = { attemptId: string; phoneRef: string; brief: CallBrief };
+export class CallPlacementRejected extends Error {}
 
 export type CallFinished =
   | { attemptId: string; transcript: TranscriptTurn[] }
@@ -205,28 +206,36 @@ export class KatCloudCallPlacer implements CallPlacer {
   }
 
   async place(job: CallJob): Promise<string> {
-    const phone = this.phoneFor(job.phoneRef);
-    if (!phone) throw new Error("Phone ref is not on the allowlist");
+    return this.dial(job.attemptId, job.phoneRef);
+  }
+
+  async dial(attemptId: string, phoneRef: string): Promise<string> {
+    const phone = this.phoneFor(phoneRef);
+    if (!phone) throw new CallPlacementRejected("Phone ref is not on the allowlist");
     const to = toKoreanDomestic(phone);
-    if (!to) throw new Error("KAT Cloud dials Korean numbers only");
+    if (!to) throw new CallPlacementRejected("KAT Cloud dials Korean numbers only");
     const groupId = await this.group();
     const host = this.config.bridgeHost.replace(/^\w+:\/\//, "").replace(/\/$/, "");
     const response = await this.request(`/group/${encodeURIComponent(groupId)}/media-stream/calls`, {
       method: "POST",
-      headers: { "content-type": "application/json", "Idempotency-Key": job.attemptId },
+      headers: { "content-type": "application/json", "Idempotency-Key": attemptId },
       body: JSON.stringify({
         from: this.config.from,
         to,
         streamUrl: `wss://${host}/kat`,
-        ...(this.statusUrlFor ? { statusCallbackUrl: this.statusUrlFor(job.attemptId) } : {}),
-        metadata: { attemptId: job.attemptId, token: this.tokenFor(job.attemptId) },
+        ...(this.statusUrlFor ? { statusCallbackUrl: this.statusUrlFor(attemptId) } : {}),
+        metadata: { attemptId, token: this.tokenFor(attemptId) },
         timeLimit: 300,
         codec: "PCMU",
       }),
     });
     const body = (await response.json().catch(() => ({}))) as KatResponse<{ callId?: string }>;
     const callId = body.result?.callId ?? body.callId;
-    if (!response.ok || !callId) throw new Error(`KAT Cloud refused the call (${response.status}${body.code && body.code !== "0" ? ` ${body.code}` : ""})`);
+    if (!response.ok || !callId) {
+      const error = `KAT Cloud refused the call (${response.status}${body.code && body.code !== "0" ? ` ${body.code}` : ""})`;
+      if ([400, 401, 403, 404, 422].includes(response.status)) throw new CallPlacementRejected(error);
+      throw new Error(error);
+    }
     return callId;
   }
 

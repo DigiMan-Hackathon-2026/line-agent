@@ -6,6 +6,7 @@ import { ansimCard, cardColors, DRUG_DETAIL_LABEL, DRUG_INFO_LABEL, MFDS_SEARCH 
 import { formatDrugInfo, officialDrugUrl, type DrugCandidate, type DrugInfo } from "./drug-info";
 import branding from "./branding.json";
 import menu from "./menu.json";
+import { CLINIC_CALL_DATA, type ClinicCallGateway } from "./clinic-calls";
 import { Trace, type Outcome, type Reporter } from "./telemetry";
 
 type ClinicReference = { url: string; checkedAt: string };
@@ -297,7 +298,7 @@ function clinicsAtAddress(matches: Clinic[], input: string) {
   });
 }
 
-function clinicMessages({ matches, addressed }: { matches: ClinicCandidate[]; addressed: Clinic[] }, flex = false, selected?: Clinic | null): LineMessage[] {
+function clinicMessages({ matches, addressed }: { matches: ClinicCandidate[]; addressed: Clinic[] }, flex = false, selected?: Clinic | null, callAction?: FlexButton): LineMessage[] {
   if (!matches.length) {
     const title = "照合できる資料が見つかりませんでした。 · 일치하는 기관 자료를 찾지 못했어요.";
     return [flex ? ansimCard({
@@ -331,17 +332,19 @@ function clinicMessages({ matches, addressed }: { matches: ClinicCandidate[]; ad
       tone: "clinic", eyebrow: "クリニックの公的情報 · 클리닉 공식 정보", title: name,
       rows: [{ label: "住所 · 주소", value: address }, { label: "資料の基準日 · 자료 기준일", value: opening.checkedAt }],
       detail: `${registration}\n\n${limits}`,
-      actions: [{ type: "button", style: "primary", height: "sm", color: cardColors.forest,
-        action: { type: "uri", label: "公的資料 · 심평원 자료", uri: opening.url } }],
+      actions: callAction
+        ? [callAction, { type: "button", style: "link", height: "sm", action: { type: "uri", label: "公的資料 · 심평원 자료", uri: opening.url } }]
+        : [{ type: "button", style: "primary", height: "sm", color: cardColors.forest,
+          action: { type: "uri", label: "公的資料 · 심평원 자료", uri: opening.url } }],
     }) : message(`クリニックの公的情報 · 클리닉 공식 정보\n${name}\n${address}\n\n審査評価院の資料で確認 · 심평원 자료에서 확인 (${opening.checkedAt})\n${opening.url}\n\n${registration}\n\n${limits}`),
     message("受付に見せる質問 · 접수처에 보여줄 질문\n\n1. 부가세를 포함한 총액은 얼마인가요?\n税込みの総額はいくらですか？\n2. 일본어 통역을 이용할 수 있나요?\n日本語の通訳は利用できますか？\n3. 취소·환불 조건은 어떻게 되나요?\nキャンセル・返金の条件は何ですか？\n4. 시술 뒤 이상이 생기면 어디로 연락하나요?\n施術後に異変があった場合はどこに連絡すればよいですか？\n\n薬を受け取ったら、その写真を送れます。\n약을 받았다면 포장 사진을 보내 주세요.", true),
   ];
 }
 
-function clinicAnswer(result: { matches: ClinicCandidate[]; addressed: Clinic[] }, flex = false, selected?: Clinic | null): Answer {
+function clinicAnswer(result: { matches: ClinicCandidate[]; addressed: Clinic[] }, flex = false, selected?: Clinic | null, callAction?: FlexButton): Answer {
   const { matches, addressed } = result;
   if (!flex || addressed.length === 1 || matches.length < 2) {
-    return { messages: clinicMessages(result, flex, selected), outcome: addressed.length === 1 ? "ok" : "retry" };
+    return { messages: clinicMessages(result, flex, selected, callAction), outcome: addressed.length === 1 ? "ok" : "retry" };
   }
   const candidates = matches.slice(0, 4);
   const clinicOffer = { id: randomUUID(), candidates, expires: 0 };
@@ -395,6 +398,7 @@ type Options = {
   drugs: DrugLookup | null;
   clinicLookup?: ClinicLookup | null;
   matching?: MatchingLookup | null;
+  clinicCalls?: ClinicCallGateway;
   flexCards?: boolean;
   drugDetailLiffId?: string | null;
 };
@@ -443,7 +447,8 @@ export class AnsimAgent {
       : text === photoActions.drug.text || data === photoChoice.drug.data ? "drug" : null;
     const candidateSelection = data?.startsWith("ansim-drug:") ? data : null;
     const clinicSelection = data?.startsWith("ansim-clinic:") ? data : null;
-    if (event.type === "postback" && !choice && !candidateSelection && !clinicSelection) return;
+    const clinicCall = data?.startsWith(CLINIC_CALL_DATA) ? data : null;
+    if (event.type === "postback" && !choice && !candidateSelection && !clinicSelection && !clinicCall) return;
     const trace = new Trace(this.options.report);
     const start = performance.now();
     trace.mark("received", "ok");
@@ -457,6 +462,15 @@ export class AnsimAgent {
       const query = textLookup(text);
       const photoId = event.type === "message" && event.message.type === "image" ? event.message.id : null;
       const user = event.source.userId;
+      if (clinicCall) {
+        const calls = this.options.clinicCalls;
+        if (calls) {
+          await calls.handle(user, clinicCall, event.replyToken).catch(() =>
+            this.options.line.reply(event.replyToken, [message("電話の操作を処理できませんでした。\n\n전화 요청을 처리하지 못했어요.")]));
+        }
+        outcome = "help";
+        return;
+      }
       const pending = this.pendingPhotos.get(user);
       const now = Date.now();
       const kind = pending && !pending.processing && pending.expires > now ? pending.kind : null;
@@ -534,7 +548,7 @@ export class AnsimAgent {
           this.pendingClinicOffers.set(user, clinicSearch);
         }
         void this.options.line.showLoading?.(user, 30);
-        answer = await this.answer(photoId, query, trace, kind, drugPhotoAttempt?.retake)
+        answer = await this.answer(user, photoId, query, trace, kind, drugPhotoAttempt?.retake)
           .catch(() => ({
             messages: [kind === "clinic" && this.options.flexCards
               ? ansimCard({ tone: "clinic", title: "読み取りをやり直す · 사진 다시 확인하기", detail: unavailable, actions: [clinicRetakeButton] })
@@ -611,7 +625,7 @@ export class AnsimAgent {
         return "retry";
       }
       const messages = branch
-        ? clinicMessages({ matches: [candidate], addressed: [branch] }, this.options.flexCards)
+        ? clinicMessages({ matches: [candidate], addressed: [branch] }, this.options.flexCards, null, await this.clinicCallAction(user, branch))
         : [ansimCard({ tone: "clinic", title: candidate.name, detail: unavailable, actions: [clinicRetakeButton] })];
       await trace.step("reply", () => this.options.line.reply(replyToken, messages));
       if (branch && this.pendingClinicOffers.get(user) === offer) this.pendingClinicOffers.delete(user);
@@ -621,7 +635,12 @@ export class AnsimAgent {
     }
   }
 
-  private async answer(photoId: string | null, query: TextLookup | null, trace: Trace, kind: PhotoKind | null, retake?: DrugChoices): Promise<Answer> {
+  private async clinicCallAction(user: string, clinic?: Clinic): Promise<FlexButton | undefined> {
+    if (!clinic || !this.options.flexCards) return undefined;
+    return this.options.clinicCalls?.offer(user, clinic).catch(() => undefined);
+  }
+
+  private async answer(user: string, photoId: string | null, query: TextLookup | null, trace: Trace, kind: PhotoKind | null, retake?: DrugChoices): Promise<Answer> {
     const { loadImage, clinicPhoto, drugPhoto } = this.options;
     const image = photoId && loadImage ? await loadImage(photoId, trace) : undefined;
     if (image && kind === "clinic" && clinicPhoto) {
@@ -670,7 +689,8 @@ export class AnsimAgent {
         };
       },
         (result) => result.addressed.length === 1 ? "ok" : result.matches.length ? "partial" : "empty");
-      return clinicAnswer(matches, this.options.flexCards);
+      const callAction = await this.clinicCallAction(user, matches.addressed.length === 1 ? matches.addressed[0] : undefined);
+      return clinicAnswer(matches, this.options.flexCards, null, callAction);
     }
 
     const names = drugNames(input);

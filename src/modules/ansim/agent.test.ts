@@ -25,7 +25,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId">) {
+  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls">) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -169,9 +169,11 @@ describe("찍으면 안심 LINE flow", () => {
       .mockResolvedValueOnce(Response.json({ status: "confirmed", clinic: { ...south, address: north.address } }))
       .mockResolvedValueOnce(Response.json({ status: "confirmed", clinic: south }));
     vi.stubGlobal("fetch", fetcher);
+    const offer = vi.fn(async () => undefined);
     const { agent, line } = setup(null, null, {
       loadImage: async () => Buffer.from("89504e470d0a1a0a", "hex"), flexCards: true,
       clinicPhoto: kurinikkuPhotoLookup("http://127.0.0.1:8000", "fixture"),
+      clinicCalls: { offer, handle: vi.fn() },
     });
     await selectPhoto(agent, "clinic", "branch-mode");
     await agent.handleEvent(image("multi-branch"));
@@ -189,11 +191,13 @@ describe("찍으면 안심 LINE flow", () => {
     expect(JSON.stringify(line.sent.at(-1)!.message)).not.toContain("ykiho=");
     await select("wrong-branch-address");
     expect(JSON.stringify(line.sent.at(-1)!.message)).not.toContain("ykiho=");
+    expect(offer).not.toHaveBeenCalled();
     await select("right-branch");
     const confirmed = JSON.stringify(line.sent.at(-2)!.message);
     expect(confirmed).toContain(south.address);
     expect(confirmed).toContain(`ykiho=${south.id}`);
     expect(confirmed).not.toContain(`ykiho=${north.id}`);
+    expect(offer).toHaveBeenCalledExactlyOnceWith("user", expect.objectContaining({ address: south.address }));
     expect(fetcher).toHaveBeenLastCalledWith(new URL("http://127.0.0.1:8000/v1/clinic/select"), expect.objectContaining({
       body: JSON.stringify({ candidate_id: south.id, reading }),
       headers: { "content-type": "application/json", authorization: "Bearer fixture" },
