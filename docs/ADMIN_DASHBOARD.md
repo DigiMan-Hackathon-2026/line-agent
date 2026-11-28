@@ -6,6 +6,7 @@
 
 - **AI 전화 번호부**(`/admin/phones`): KAT AI가 걸 수 있는 병원·약국·테스트 번호를 관리합니다.
 - **통화 기록**(`/admin/calls`): AI가 건 전화의 결과와 대본을 봅니다.
+- **서비스 상태**(`/admin/status`): 모듈 연결, LINE 요청 처리 현황, 현재 설정을 봅니다.
 
 ## AI 전화 번호부
 
@@ -33,6 +34,13 @@
 - 「오늘 한도」는 에이전트가 쓰는 하루 통화 한도(`LINE_AGENT_CALLS_PER_DAY`)와 같은 기준으로 셉니다. 실제 LINE 사용자의 통화만 세고 시뮬레이터 리허설은 빠집니다.
 - 기록은 통화를 방해하지 않습니다. 저장에 실패하면 `admin.call_record_failed` 로그만 남기고 통화는 그대로 진행합니다.
 
+## 서비스 상태
+
+- **모듈 연결**: 화면을 열 때와 15초마다 PostgreSQL(`select 1`), Kurinikku(`/healthz`), Kusuri(`/health`, 식약처 제품 수), 매칭 모델(`/openapi.json`), 음성 중계(`/health`, 실제 통화 모드일 때만)를 직접 확인하고 응답 시간을 보여 줍니다. LINE과 KAT API는 부르지 않습니다(LINE은 발송량, KAT는 국내 IP 제약).
+- **LINE·외부 점검과 요청 현황**: 같은 태스크의 Ansim 모니터(`scripts/ansim/monitor.mjs`)의 `/status`를 읽습니다. 서명한 웹훅 점검, 공개 HTTPS, LINE 공식 발송 점검, 최근 1시간 처리 완료·실패·답장 실패·다시 찍기 비율·p95, 단계별 p50/p95, 최근 요청의 단계 흐름을 보여 줍니다. 요청 기록에는 무작위 ID, 단계, 결과, 소요 시간만 있습니다.
+- 모니터는 `clinic_photo`, `drug_photo` 단계를 받지 못하던 문제를 고쳤고, `/status`에 단계별 집계(`stages`)를 더했습니다. 기존 필드는 그대로입니다.
+- **현재 설정**: 환경, 통화 모드, 저장소, LINE 연결, 사진 인식 스위치, 카드 형식, 하루 통화 한도를 읽기 전용으로 보여 줍니다. 비밀값은 보여 주지 않습니다.
+
 ## 접근
 
 | 환경 | 접근 방법 |
@@ -48,4 +56,5 @@
 - 번호부와 통화 기록은 `LINE_AGENT_STORE=postgres`일 때 통화를 거는 앱과 같은 DB를 씁니다. AWS에서는 KAT 통화를 거는 `operator` 컨테이너(3121)의 DB에 마이그레이션 `0010_admin_call_targets.sql`, `0011_admin_call_records.sql`을 적용하고, 관리자 화면도 그 컨테이너로 연결해야 합니다. 진행 중 통화 표시는 그 컨테이너의 메모리(통화 보드)를 읽으므로 다른 컨테이너에서는 보이지 않습니다.
 - `0010`·`0011`은 `digiman_runtime` 역할에만 권한을 줍니다. 운영 DB처럼 전용 런타임 역할을 쓰면 `admin_call_targets`·`admin_call_records`에 select·insert·update·delete를, `admin_call_target_changes`에 select·insert를, `admin_call_target_changes_id_seq`에 usage를 따로 줘야 합니다.
 - `ADMIN_ACCESS_TOKEN`은 Secrets Manager에 두고 컨테이너 비밀값으로 넣습니다.
+- 서비스 상태 화면을 띄우는 컨테이너에는 `ANSIM_MONITOR_PORT`, `ANSIM_KURINIKKU_URL`, `ANSIM_KUSURI_URL`, `ANSIM_MATCHING_URL`이 있어야 하고, 음성 중계 포트가 8787이 아니면 `VOICE_BRIDGE_PORT`도 맞춰야 합니다. 같은 ECS 태스크 안이므로 모두 `127.0.0.1` 주소입니다.
 - 메모리 저장소(`LINE_AGENT_STORE` 미설정)에서는 재시작하면 번호부와 통화 기록이 비고, 번호부 화면에 그렇게 표시됩니다.
