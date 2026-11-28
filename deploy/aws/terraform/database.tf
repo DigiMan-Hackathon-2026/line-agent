@@ -14,6 +14,8 @@ resource "aws_db_instance" "database" {
   allocated_storage           = 20
   storage_type                = "gp3"
   storage_encrypted           = true
+  # A standby in the other private subnet's zone takes over if the primary's zone fails.
+  multi_az                    = true
   publicly_accessible         = false
   db_subnet_group_name        = aws_db_subnet_group.database_subnets.name
   vpc_security_group_ids      = [aws_security_group.service["database_network"].id]
