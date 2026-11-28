@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { LineGateway } from "../line-agent/line/client";
 import type { FlexBubble, FlexButton, LineAction, LineEvent, LineMessage } from "../line-agent/line/types";
 import type { AgentStore } from "../line-agent/store";
-import { ansimCard, cardColors, DRUG_INFO_LABEL, MFDS_SEARCH } from "./cards";
+import { ansimCard, cardColors, DRUG_DETAIL_LABEL, DRUG_INFO_LABEL, MFDS_SEARCH } from "./cards";
+import { formatDrugInfo, officialDrugUrl, type DrugCandidate, type DrugInfo } from "./drug-info";
 import branding from "./branding.json";
 import menu from "./menu.json";
 import { Trace, type Outcome, type Reporter } from "./telemetry";
@@ -16,22 +17,8 @@ export type Clinic = {
   foreignRegistration?: ClinicReference;
 };
 
-type DrugCandidate = { name: string; item_seq: string };
 export type DrugMatch = { input: string; status: string; name?: string; item_seq?: string | null; matched_by?: string; candidate_items?: DrugCandidate[] };
 export type DrugPhotoReading = { name: string; candidates?: string[]; products?: DrugCandidate[]; exactProduct?: DrugCandidate };
-type Caution = { title: string; items: string[] };
-type DrugInfo = {
-  status: "ok" | "no_document";
-  product: DrugCandidate;
-  ingredients: { code?: string; ko: string; ja: string }[];
-  amounts?: Record<string, string> | null;
-  per?: string | null;
-  per_ja?: string | null;
-  unrecognized_ingredients?: string[];
-  efficacy?: string[] | null;
-  cautions?: Caution[] | null;
-  source?: { efficacy: string[]; cautions: Caution[] };
-};
 
 export interface DrugLookup {
   match(names: string[]): Promise<DrugMatch[]>;
@@ -379,36 +366,20 @@ function clinicAnswer(result: { matches: ClinicCandidate[]; addressed: Clinic[] 
   };
 }
 
-function drugMessage(info: DrugInfo, flex: true): ReturnType<typeof ansimCard>;
-function drugMessage(info: DrugInfo, flex?: boolean): LineMessage;
-function drugMessage(info: DrugInfo, flex = false): LineMessage {
+function drugMessage(info: DrugInfo, flex: true, liffId?: string | null): ReturnType<typeof ansimCard>;
+function drugMessage(info: DrugInfo, flex?: boolean, liffId?: string | null): LineMessage;
+function drugMessage(info: DrugInfo, flex = false, liffId?: string | null): LineMessage {
   const { product } = info;
-  const url = `https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=${product.item_seq}`;
-  const ingredients = info.ingredients.map(({ code, ja, ko }) => {
-    const amount = code && info.per ? info.amounts?.[code] : null;
-    const name = ja === ko ? ko : `${ja}（${ko}）`;
-    return `・${name}${amount ? ` ${amount}` : ""}`;
-  }).join("\n");
-  const basis = info.per && info.ingredients.some(({ code }) => code && info.amounts?.[code])
-    ? `\n表示の基準 · 표시 기준: ${info.per_ja ? `${info.per_ja} / ` : ""}${info.per}\n1回の服用量ではありません。\n1회 복용량이 아니에요.` : "";
-  const safeIngredients = ingredients.length <= 750 && ingredients ? ingredients : "成分は公式資料をご確認ください。\n성분은 공식 자료를 확인해 주세요.";
-  const gaps = info.unrecognized_ingredients?.length ? "\n一部の成分を確認できませんでした。\n일부 성분은 확인하지 못했어요." : "";
-  const excerpt = (efficacy: string[], cautions: Caution[]) => [
-    efficacy.join("\n"), ...cautions.map(({ title, items }) => `${title}\n${items.join("\n")}`),
-  ].filter(Boolean).join("\n\n");
-  const ja = info.efficacy && info.cautions ? excerpt(info.efficacy, info.cautions) : "";
-  const ko = info.source ? excerpt(info.source.efficacy, info.source.cautions) : "";
-  const official = ko && ja.length + ko.length <= 2800
-    ? `${ja ? `日本語訳\n${ja}\n\n` : "日本語訳を表示できませんでした。\n일본어 번역을 표시하지 못했어요.\n\n"}韓国語原文 · 한국어 원문\n${ko}`
-    : "効能・注意事項は公式の添付文書でご確認ください。\n효능·주의사항은 공식 허가문서에서 확인해 주세요.";
+  const url = officialDrugUrl(product.item_seq);
+  const { ingredients, official } = formatDrugInfo(info);
   if (flex) return ansimCard({
     tone: "official", eyebrow: DRUG_INFO_LABEL, title: product.name,
-    rows: [{ label: "成分 · 성분", value: `${safeIngredients}${safeIngredients === ingredients ? basis : ""}${gaps}` }],
-    detail: official,
+    ...(liffId ? { titleLink: { label: DRUG_DETAIL_LABEL, uri: `https://liff.line.me/${liffId}?item=${product.item_seq}` } }
+      : { rows: [{ label: "成分 · 성분", value: ingredients }], detail: official }),
     actions: [{ type: "button", style: "primary", height: "sm", color: cardColors.forest,
       action: { type: "uri", label: "承認情報 · 식약처 자료", uri: url } }],
   });
-  return message(`医薬品の公式情報 · 의약품 공식 정보\n${product.name}\n\n成分 · 성분\n${safeIngredients}${safeIngredients === ingredients ? basis : ""}${gaps}\n\n${official}\n\n出典 · 출처 (식약처)\n${url}`);
+  return message(`${DRUG_INFO_LABEL}\n${product.name}\n\n成分 · 성분\n${ingredients}\n\n${official}\n\n出典 · 출처 (식약처)\n${url}`);
 }
 
 type Options = {
@@ -425,6 +396,7 @@ type Options = {
   clinicLookup?: ClinicLookup | null;
   matching?: MatchingLookup | null;
   flexCards?: boolean;
+  drugDetailLiffId?: string | null;
 };
 
 export class AnsimAgent {
@@ -518,7 +490,7 @@ export class AnsimAgent {
           const active = pending && this.pendingPhotos.get(user) === pending;
           const info = active ? lookedUp : null;
           const messages: LineMessage[] = info
-            ? [{ ...drugMessage(info, this.options.flexCards), ...(!offered?.scoped ? { quickReply: retakePhoto } : {}) }]
+            ? [{ ...drugMessage(info, this.options.flexCards, this.options.drugDetailLiffId), ...(!offered?.scoped ? { quickReply: retakePhoto } : {}) }]
             : [{ type: "text", text: product && active ? unavailable : expiredChoices }];
           await trace.step("reply", () => this.options.line.reply(event.replyToken, messages));
           if (info && pending && this.pendingPhotos.get(user) === pending) {
@@ -747,7 +719,7 @@ export class AnsimAgent {
       if (exact && /^\d{9}$/.test(exact.item_seq) && reading.name.match(strengthLabel)
         && drugKey(reading.name) === drugKey(exact.name)) {
         const info = await this.loadDrugInfo(exact.item_seq, trace, exact.name);
-        if (info) return { card: drugMessage(info, true) };
+        if (info) return { card: drugMessage(info, true, this.options.drugDetailLiffId) };
       }
       const choices = { ...drugChoices(reading, name), scoped: true };
       const partial = photoDrugLabel(name, reading.candidates ?? []).status === "partial";
@@ -776,7 +748,7 @@ export class AnsimAgent {
       const code = confirmedDrugCode(name, match);
       if (code) {
         const info = await this.loadDrugInfo(code, trace);
-        if (info) return { output: drugMessage(info, this.options.flexCards), matched: true, unavailable: false };
+        if (info) return { output: drugMessage(info, this.options.flexCards, this.options.drugDetailLiffId), matched: true, unavailable: false };
         return { output: message(`${name}\n\n${unavailable}`, true), matched: false, unavailable: true };
       }
       const candidates = match?.candidate_items?.filter((item) => typeof item?.name === "string" && item.name.length <= 160).slice(0, 3).map(({ name }) => name) ?? [];

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { cardColors, DRUG_INFO_LABEL } from "../../../modules/ansim/cards";
+import { cardColors, DRUG_DETAIL_LABEL, DRUG_INFO_LABEL } from "../../../modules/ansim/cards";
 import ansimMenu from "../../../modules/ansim/menu.json";
+import { closeDrugDetailClass, closeDrugDetailLabel, DrugDetailHeader } from "../../drug-info/detail-header";
 
 type Action = { type: "postback"; label: string; data: string; displayText?: string } | { type: "uri"; label: string; uri: string } | { type: "message"; label: string; text: string } | { type: "camera" | "cameraRoll"; label: string };
 type Node = {
@@ -15,6 +16,8 @@ type Node = {
 type Message = { type: "text"; text: string; quickReply?: { items: { action: Action }[] } } | { type: "flex"; altText: string; contents: Node; quickReply?: { items: { action: Action }[] } };
 type Entry = { at: string; to: string; via: "reply" | "push"; message: Message };
 type Mine = { at: string; text: string; user: string };
+type DrugDetail = { header: Node; body: Node; trigger: HTMLButtonElement };
+type OpenDrugDetail = (detail: DrugDetail) => void;
 type CallLog = { attemptId: string; shopJa: string; shopKo: string; transcript: { speaker: "ai" | "shop"; text: string }[]; outcome: string; at: string };
 
 // The demo opening (a shared NAVER Map link) and the condition search it falls back to.
@@ -55,6 +58,7 @@ export function LineAgentSimulator({ calls, token, photoTitle, welcome }: { call
   const [mine, setMine] = useState<Mine[]>([]);
   const [draft, setDraft] = useState(photos ? "" : examples[0].text);
   const [busy, setBusy] = useState(false);
+  const [drugDetail, setDrugDetail] = useState<DrugDetail | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
 
   const refresh = useCallback(async () => {
@@ -157,7 +161,7 @@ export function LineAgentSimulator({ calls, token, photoTitle, welcome }: { call
               {item.item.text}
             </div>
           ) : (
-            <BotMessage key={`bot-${index}`} message={item.entry.message} onAction={onAction} expandDrugCard={photos} />
+            <BotMessage key={`bot-${index}`} message={item.entry.message} onAction={onAction} openDrugDetail={photos ? setDrugDetail : undefined} />
           ),
         )}
         <div ref={bottom} />
@@ -200,43 +204,42 @@ export function LineAgentSimulator({ calls, token, photoTitle, welcome }: { call
         ))}
       </nav>}
       </div>
+      {drugDetail && <DrugDetailDialog detail={drugDetail} onAction={onAction} onClose={() => {
+        drugDetail.trigger.focus({ preventScroll: true });
+        setDrugDetail(null);
+      }} />}
     </main>
   );
 }
 
-function BotMessage({ message, onAction, expandDrugCard = false }: { message: Message; onAction: (action: Action) => void; expandDrugCard?: boolean }) {
+function BotMessage({ message, onAction, openDrugDetail }: { message: Message; onAction: (action: Action) => void; openDrugDetail?: OpenDrugDetail }) {
   if (message.type === "text") {
     return <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-white px-3 py-2 text-sm text-[#504e49]">{message.text}</div>;
   }
   const bubbles = message.contents.type === "carousel" ? (message.contents.contents as Node[]) : [message.contents];
   return (
-    <div className={expandDrugCard ? "grid gap-2 pb-1" : "flex gap-2 overflow-x-auto pb-1"} aria-label={message.altText}>
-      {bubbles.map((bubble, index) => <BotBubble key={index} bubble={bubble} onAction={onAction} expandDrugCard={expandDrugCard} />)}
+    <div className={openDrugDetail ? "grid gap-2 pb-1" : "flex gap-2 overflow-x-auto pb-1"} aria-label={message.altText}>
+      {bubbles.map((bubble, index) => <BotBubble key={index} bubble={bubble} onAction={onAction} openDrugDetail={openDrugDetail} />)}
     </div>
   );
 }
 
-function BotBubble({ bubble, onAction, expandDrugCard }: { bubble: Node; onAction: (action: Action) => void; expandDrugCard: boolean }) {
-  const drug = expandDrugCard && Array.isArray(bubble.header?.contents) && bubble.header.contents[0]?.text === DRUG_INFO_LABEL
-    ? bubble : null;
-  if (drug?.header && Array.isArray(drug.body?.contents)) {
-    const sourceLinks = drug.body.contents.filter((node) => node.type === "button" && node.action?.type === "uri");
-    const details = drug.body.contents.filter((node) => !sourceLinks.includes(node));
+function BotBubble({ bubble, onAction, openDrugDetail }: { bubble: Node; onAction: (action: Action) => void; openDrugDetail?: OpenDrugDetail }) {
+  const { header, body } = bubble;
+  if (openDrugDetail && header && body && Array.isArray(header.contents) && header.contents[0]?.text === DRUG_INFO_LABEL && Array.isArray(body.contents)) {
+    const sourceLinks = body.contents.filter((node) => node.type === "button" && node.action?.type === "uri");
     return (
       <article className="w-[min(100%,22rem)] overflow-hidden rounded-2xl text-sm" style={{ backgroundColor: cardColors.paper }}>
-        <details className="group" onToggle={(event) => {
-          if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "start" });
-        }}>
-          <summary className="list-none cursor-pointer [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-offset-[-3px]">
-            <FlexNode node={drug.header} onAction={onAction} />
-            <span className="block px-4 pb-3 text-xs underline underline-offset-2" style={{ backgroundColor: drug.header.backgroundColor, color: cardColors.muted }}>
-              <span className="group-open:hidden">詳しい情報を見る · 자세한 정보 보기</span>
-              <span className="hidden group-open:inline">詳しい情報を閉じる · 자세한 정보 닫기</span>
-            </span>
-          </summary>
-          <FlexNode node={{ ...drug.body, contents: details }} onAction={onAction} />
-        </details>
-        <FlexNode node={{ ...drug.body, contents: sourceLinks }} onAction={onAction} />
+        <div className="relative">
+          <FlexNode node={header} onAction={onAction} />
+          <span className="block px-4 pb-3 text-xs underline underline-offset-2" style={{ backgroundColor: header.backgroundColor, color: cardColors.muted }}>
+            {DRUG_DETAIL_LABEL}
+          </span>
+          <button type="button" aria-haspopup="dialog" aria-label={`${header.contents[1]?.text ?? ""} ${DRUG_DETAIL_LABEL}`}
+            className="absolute inset-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-3px]"
+            onClick={(event) => openDrugDetail({ header, body, trigger: event.currentTarget })} />
+        </div>
+        <FlexNode node={{ ...body, contents: sourceLinks }} onAction={onAction} />
       </article>
     );
   }
@@ -254,6 +257,31 @@ function BotBubble({ bubble, onAction, expandDrugCard }: { bubble: Node; onActio
         ) : null,
       )}
     </div>
+  );
+}
+
+function DrugDetailDialog({ detail, onAction, onClose }: { detail: DrugDetail; onAction: (action: Action) => void; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const modal = dialog.current;
+    if (modal && !modal.open) modal.showModal();
+    close.current?.focus({ preventScroll: true });
+  }, []);
+
+  return (
+    <dialog ref={dialog} aria-labelledby="drug-detail-title" onClose={onClose}
+      className="fixed inset-0 m-auto h-dvh max-h-none w-full max-w-md overflow-hidden border-0 p-0 backdrop:bg-black/30"
+      style={{ backgroundColor: cardColors.paper, color: cardColors.forest }}>
+      <div className="flex h-full flex-col">
+        <DrugDetailHeader close={<button type="button" ref={close} className={closeDrugDetailClass}
+          onClick={() => dialog.current?.close()}>{closeDrugDetailLabel}</button>} />
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <FlexNode node={detail.header} onAction={onAction} />
+          <FlexNode node={detail.body} onAction={onAction} />
+        </div>
+      </div>
+    </dialog>
   );
 }
 

@@ -8,6 +8,7 @@ import { ansimImageReader } from "../ansim/ocr.server";
 import { ansimReporter } from "../ansim/telemetry.server";
 import type { Trace } from "../ansim/telemetry";
 import { clinicCatalog, kusuriLookup } from "../ansim/adapters.server";
+import { drugDetailLiffId } from "../ansim/drug-info";
 import { CallBoard } from "./call-board";
 import { readLineAgentConfig, type LineAgentConfig } from "./config";
 import { LineMessagingClient, RecordingLineGateway, type LineGateway } from "./line/client";
@@ -210,7 +211,10 @@ function createRuntime(): LineAgentRuntime {
     ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : null;
   const runtime: LineAgentRuntime = {
     config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
-    lineEvents: new AnsimAgent({ ...ansimOptions(realLine, loadLineImage), flexCards: process.env.ANSIM_CARD_STYLE === "flex", report }),
+    lineEvents: new AnsimAgent({
+      ...ansimOptions(realLine, loadLineImage), flexCards: process.env.ANSIM_CARD_STYLE === "flex",
+      drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report,
+    }),
     simulatorEvents: photoSimulator ?? simulator,
     simulatorWelcome: photoSimulator?.welcomeMessage(),
   };

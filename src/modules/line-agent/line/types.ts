@@ -18,6 +18,8 @@ export type FlexText = {
   size?: FlexSize;
   weight?: "regular" | "bold";
   color?: string;
+  action?: Extract<LineAction, { type: "uri" }>;
+  decoration?: "underline";
   wrap?: boolean;
   align?: "start" | "center" | "end";
   flex?: number;

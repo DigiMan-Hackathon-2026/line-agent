@@ -4,6 +4,7 @@ import type { LineEvent, LineMessage } from "../line-agent/line/types";
 import { MemoryAgentStore } from "../line-agent/store";
 import { kusuriLookup } from "./adapters.server";
 import { AnsimAgent, type DrugLookup, type MatchingLookup } from "./agent";
+import { drugDetailLiffId } from "./drug-info";
 import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup } from "./matching.server";
 import menu from "./menu.json";
 import type { Event } from "./telemetry";
@@ -24,7 +25,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards">) {
+  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId">) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -67,6 +68,26 @@ function chooseDrug(id: string, data: string, userId = "user"): LineEvent {
 }
 
 describe("찍으면 안심 LINE flow", () => {
+  it("links the verified drug title to its LIFF detail while preserving the MFDS source", async () => {
+    const liffId = drugDetailLiffId("https://liff.line.me/1234567890-fixture");
+    const { agent, line } = setup(null, null, { flexCards: true, drugDetailLiffId: liffId });
+    await agent.handleEvent(textEvent("liff-medication", "!약 타이레놀정500mg"));
+    const card = bubbles(line.sent[0].message)[0];
+    expect(card.header?.contents[1]).toMatchObject({
+      text: item.name,
+      action: { type: "uri", uri: `https://liff.line.me/1234567890-fixture?item=${item.item_seq}` },
+    });
+    expect(card.body.contents).toMatchObject([{ action: { type: "uri", uri: expect.stringContaining(`itemSeq=${item.item_seq}`) } }]);
+    expect(JSON.stringify(card)).not.toContain("공식 원문");
+  });
+
+  it("rejects non-LIFF URLs and LIFF URLs with extra path or query information", () => {
+    for (const url of [
+      undefined, "http://liff.line.me/12345-id", "https://liff.line.me.example.test/12345-id",
+      "https://user@liff.line.me/12345-id", "https://liff.line.me/12345-id/path", "https://liff.line.me/12345-id?extra=1",
+    ]) expect(drugDetailLiffId(url)).toBeNull();
+  });
+
   it("shows both photo modes on the bilingual welcome card", () => {
     const { agent } = setup(null, null, {
       flexCards: true, clinicPhoto: async () => ({ candidates: [], confirmed: null }), drugPhoto: async () => [],
