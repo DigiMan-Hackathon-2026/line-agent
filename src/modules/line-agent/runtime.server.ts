@@ -24,6 +24,7 @@ import { MemoryCallTargetStore, type CallTargetStore } from "../admin/call-targe
 import { PostgresCallRecordStore } from "../admin/call-records/postgres-store";
 import { CallRecorder, readRecordDays } from "../admin/call-records/recorder";
 import { MemoryCallRecordStore, type CallRecordStore } from "../admin/call-records/store";
+import { CALLS_STOPPED_MESSAGE, CallSwitch, MemorySwitchStore, PostgresSwitchStore, type SwitchStore } from "../admin/switches/switches";
 
 export const SIMULATOR_PREFIX = "sim-";
 
@@ -53,6 +54,9 @@ export type LineAgentRuntime = {
   phoneBook: PhoneBook;
   /** Every AI call attempt for /admin/calls, kept ADMIN_CALL_RECORD_DAYS days. */
   callRecords: CallRecordStore;
+  /** Operator switches; "ai_calls" off stops every AI call. */
+  switches: SwitchStore;
+  callSwitch: CallSwitch;
 };
 
 const globalKey = Symbol.for("line-korea-agent.runtime");
@@ -86,6 +90,9 @@ function createRuntime(): LineAgentRuntime {
   const callTargets: CallTargetStore = config.store === "postgres" ? new PostgresCallTargetStore(getRuntimeDatabasePool(), { pool: true }) : new MemoryCallTargetStore();
   const phoneBook = new PhoneBook(callTargets, () => log("admin.phone_book_load_failed", {}));
   phoneBook.start();
+  const switches: SwitchStore = config.store === "postgres" ? new PostgresSwitchStore(getRuntimeDatabasePool()) : new MemorySwitchStore();
+  const callSwitch = new CallSwitch(switches, () => log("admin.switch_load_failed", {}));
+  callSwitch.start();
   const callRecords: CallRecordStore = config.store === "postgres" ? new PostgresCallRecordStore(getRuntimeDatabasePool(), { pool: true }) : new MemoryCallRecordStore();
   // Real time, not the demo clock: the log shows when calls actually happened.
   const recorder = new CallRecorder(callRecords, { days: readRecordDays(process.env.ADMIN_CALL_RECORD_DAYS), now: () => new Date().toISOString(), log: (event) => log(event, {}) });
@@ -94,6 +101,8 @@ function createRuntime(): LineAgentRuntime {
   const hasAllowlist = Object.keys(config.phoneAllowlist).length > 0;
   // The admin list decides for refs it knows; otherwise the env allowlist (and demo- refs in bare rehearsals) apply as before.
   const phoneAllowed = (ref: string) => {
+    // Calls switched off in the dashboard: the agent stops offering them.
+    if (callSwitch.stopped) return false;
     if (phoneBook.lookup(ref)) return resolvePhone(phoneBook, config.phoneAllowlist, ref) !== null;
     return config.calls === "simulator" && !hasAllowlist ? ref.startsWith("demo-") : ref in config.phoneAllowlist;
   };
@@ -119,6 +128,8 @@ function createRuntime(): LineAgentRuntime {
         const dialled = simulator ? null : resolvePhone(phoneBook, config.phoneAllowlist, job.phoneRef);
         await recorder.started({ attemptId: job.attemptId, phoneRef: job.phoneRef, targetName: job.brief.restaurantNameKo }, inner.kind, dialled);
         try {
+          // Asked again right before dialling, so a stop made in another task holds too.
+          if (await callSwitch.stoppedNow()) throw new Error(CALLS_STOPPED_MESSAGE);
           const callId = await inner.place(job);
           board.phase(job.attemptId, inner.kind === "simulator" ? "talking" : "ringing");
           await recorder.placed(job.attemptId, callId);
@@ -193,7 +204,7 @@ function createRuntime(): LineAgentRuntime {
   const photoSimulator = process.env.ANSIM_SIMULATOR === "photos"
     ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : null;
   const runtime: LineAgentRuntime = {
-    config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, attemptToken, callTargets, phoneBook, callRecords,
+    config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
     lineEvents: new AnsimAgent({ ...ansimOptions(realLine, loadLineImage), flexCards: process.env.ANSIM_CARD_STYLE === "flex", report }),
     simulatorEvents: photoSimulator ?? simulator,
     simulatorWelcome: photoSimulator?.welcomeMessage(),

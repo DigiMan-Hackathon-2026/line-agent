@@ -92,3 +92,21 @@ export const adminCallRecords = pgTable(
     index("admin_call_records_expires_idx").on(table.expiresAt),
   ],
 );
+
+// Operator switches (for now only "ai_calls"). Append-only: the latest row per
+// key is the current state, and the rows before it are the history.
+export const adminSwitchEvents = pgTable(
+  "admin_switch_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    key: text("key").notNull(),
+    enabled: boolean("enabled").notNull(),
+    reason: text("reason"),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check("admin_switch_events_key_ck", sql`${table.key} in ('ai_calls')`),
+    check("admin_switch_events_reason_ck", sql`${table.reason} is null or char_length(${table.reason}) <= 300`),
+    index("admin_switch_events_key_idx").on(table.key, table.at),
+  ],
+);

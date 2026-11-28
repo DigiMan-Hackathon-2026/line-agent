@@ -5,7 +5,7 @@
 운영자가 쓰는 웹 화면입니다. 지금은 두 화면이 있습니다.
 
 - **AI 전화 번호부**(`/admin/phones`): KAT AI가 걸 수 있는 병원·약국·테스트 번호를 관리합니다.
-- **통화 기록**(`/admin/calls`): AI가 건 전화의 결과와 대본을 봅니다.
+- **통화 기록**(`/admin/calls`): AI가 건 전화의 결과와 대본을 보고, AI 전화 전체 스위치를 켜고 끕니다.
 - **서비스 상태**(`/admin/status`): 모듈 연결, LINE 요청 처리 현황, 현재 설정을 봅니다.
 
 ## AI 전화 번호부
@@ -34,6 +34,15 @@
 - 「오늘 한도」는 에이전트가 쓰는 하루 통화 한도(`LINE_AGENT_CALLS_PER_DAY`)와 같은 기준으로 셉니다. 실제 LINE 사용자의 통화만 세고 시뮬레이터 리허설은 빠집니다.
 - 기록은 통화를 방해하지 않습니다. 저장에 실패하면 `admin.call_record_failed` 로그만 남기고 통화는 그대로 진행합니다.
 
+## AI 전화 전체 스위치
+
+- 통화 기록 화면 위에 있습니다. 끌 때는 이유를 꼭 적고, 다시 켤 때는 확인을 한 번 더 받습니다. 꺼져 있는 동안 모든 관리자 화면 위에 빨간 줄이 보입니다.
+- 끄면 두 군데에서 막습니다. 에이전트는 AI 전화를 제안하지 않고(「AIに任せる」 버튼이 사라짐), 이미 승인된 통화도 걸기 직전에 DB를 다시 확인해 걸지 않습니다. 막힌 통화는 통화 기록에 「발신 실패 · 관리자 화면에서 AI 전화를 꺼 두었습니다」로 남고, 사용자에게는 「전화를 걸지 못했어요」 안내가 갑니다.
+- 지금 진행 중인 통화는 끊지 않습니다.
+- 상태는 `admin_switch_events`에 추가만 하는 방식으로 저장합니다. 가장 최근 줄이 현재 상태이고, 이전 줄이 누가 언제 왜 바꿨는지의 기록입니다. 줄이 없으면 켜진 상태입니다. 다른 태스크의 제안 여부는 최대 10초 뒤에 반영되지만, 발신 직전 확인은 바로 반영됩니다. DB를 읽지 못하면 마지막으로 알던 상태를 씁니다.
+- 배포 설정의 `LINE_AGENT_CALLS=off`는 재배포가 필요한 상위 스위치로 그대로 남아 있습니다.
+- 이번에 후보 목록의 「AIに任せる」 버튼도 고쳤습니다. 전에는 통화 기능이 설정돼 있으면 항상 보였는데, 이제 실제로 걸 수 있는 후보가 하나라도 있을 때만 보입니다(번호부에서 막은 번호, 스위치 꺼짐 포함).
+
 ## 서비스 상태
 
 - **모듈 연결**: 화면을 열 때와 15초마다 PostgreSQL(`select 1`), Kurinikku(`/healthz`), Kusuri(`/health`, 식약처 제품 수), 매칭 모델(`/openapi.json`), 음성 중계(`/health`, 실제 통화 모드일 때만)를 직접 확인하고 응답 시간을 보여 줍니다. LINE과 KAT API는 부르지 않습니다(LINE은 발송량, KAT는 국내 IP 제약).
@@ -53,8 +62,8 @@
 
 ## 배포 메모
 
-- 번호부와 통화 기록은 `LINE_AGENT_STORE=postgres`일 때 통화를 거는 앱과 같은 DB를 씁니다. AWS에서는 KAT 통화를 거는 `operator` 컨테이너(3121)의 DB에 마이그레이션 `0010_admin_call_targets.sql`, `0011_admin_call_records.sql`을 적용하고, 관리자 화면도 그 컨테이너로 연결해야 합니다. 진행 중 통화 표시는 그 컨테이너의 메모리(통화 보드)를 읽으므로 다른 컨테이너에서는 보이지 않습니다.
-- `0010`·`0011`은 `digiman_runtime` 역할에만 권한을 줍니다. 운영 DB처럼 전용 런타임 역할을 쓰면 `admin_call_targets`·`admin_call_records`에 select·insert·update·delete를, `admin_call_target_changes`에 select·insert를, `admin_call_target_changes_id_seq`에 usage를 따로 줘야 합니다.
+- 번호부와 통화 기록은 `LINE_AGENT_STORE=postgres`일 때 통화를 거는 앱과 같은 DB를 씁니다. AWS에서는 KAT 통화를 거는 `operator` 컨테이너(3121)의 DB에 마이그레이션 `0010_admin_call_targets.sql`, `0011_admin_call_records.sql`, `0012_admin_switch_events.sql`을 적용하고, 관리자 화면도 그 컨테이너로 연결해야 합니다. 진행 중 통화 표시는 그 컨테이너의 메모리(통화 보드)를 읽으므로 다른 컨테이너에서는 보이지 않습니다.
+- `0010`~`0012`는 `digiman_runtime` 역할에만 권한을 줍니다. 운영 DB처럼 전용 런타임 역할을 쓰면 `admin_call_targets`·`admin_call_records`에 select·insert·update·delete를, `admin_call_target_changes`·`admin_switch_events`에 select·insert를, 두 테이블의 id 시퀀스에 usage를 따로 줘야 합니다.
 - `ADMIN_ACCESS_TOKEN`은 Secrets Manager에 두고 컨테이너 비밀값으로 넣습니다.
 - 서비스 상태 화면을 띄우는 컨테이너에는 `ANSIM_MONITOR_PORT`, `ANSIM_KURINIKKU_URL`, `ANSIM_KUSURI_URL`, `ANSIM_MATCHING_URL`이 있어야 하고, 음성 중계 포트가 8787이 아니면 `VOICE_BRIDGE_PORT`도 맞춰야 합니다. 같은 ECS 태스크 안이므로 모두 `127.0.0.1` 주소입니다.
 - 메모리 저장소(`LINE_AGENT_STORE` 미설정)에서는 재시작하면 번호부와 통화 기록이 비고, 번호부 화면에 그렇게 표시됩니다.
