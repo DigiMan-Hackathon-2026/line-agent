@@ -78,6 +78,13 @@
       "when": 1795891002972,
       "tag": "0010_admin_call_targets",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795892170747,
+      "tag": "0011_admin_call_records",
+      "breakpoints": true
     }
   ]
 }

@@ -20,6 +20,9 @@ import { RoutedTravelProvider } from "./travel";
 import { PhoneBook, resolvePhone } from "../admin/call-targets/phone-book";
 import { PostgresCallTargetStore } from "../admin/call-targets/postgres-store";
 import { MemoryCallTargetStore, type CallTargetStore } from "../admin/call-targets/store";
+import { PostgresCallRecordStore } from "../admin/call-records/postgres-store";
+import { CallRecorder, readRecordDays } from "../admin/call-records/recorder";
+import { MemoryCallRecordStore, type CallRecordStore } from "../admin/call-records/store";
 
 export const SIMULATOR_PREFIX = "sim-";
 
@@ -46,6 +49,8 @@ export type LineAgentRuntime = {
   callTargets: CallTargetStore;
   /** In-memory view of callTargets that the caller reads; refresh after a write. */
   phoneBook: PhoneBook;
+  /** Every AI call attempt for /admin/calls, kept ADMIN_CALL_RECORD_DAYS days. */
+  callRecords: CallRecordStore;
 };
 
 const globalKey = Symbol.for("line-korea-agent.runtime");
@@ -79,6 +84,11 @@ function createRuntime(): LineAgentRuntime {
   const callTargets: CallTargetStore = config.store === "postgres" ? new PostgresCallTargetStore(getRuntimeDatabasePool(), { pool: true }) : new MemoryCallTargetStore();
   const phoneBook = new PhoneBook(callTargets, () => log("admin.phone_book_load_failed", {}));
   phoneBook.start();
+  const callRecords: CallRecordStore = config.store === "postgres" ? new PostgresCallRecordStore(getRuntimeDatabasePool(), { pool: true }) : new MemoryCallRecordStore();
+  // Real time, not the demo clock: the log shows when calls actually happened.
+  const recorder = new CallRecorder(callRecords, { days: readRecordDays(process.env.ADMIN_CALL_RECORD_DAYS), now: () => new Date().toISOString(), log: (event) => log(event, {}) });
+  void recorder.purge();
+  setInterval(() => void recorder.purge(), 60 * 60 * 1000).unref();
   const hasAllowlist = Object.keys(config.phoneAllowlist).length > 0;
   // The admin list decides for refs it knows; otherwise the env allowlist (and demo- refs in bare rehearsals) apply as before.
   const phoneAllowed = (ref: string) => {
@@ -91,6 +101,9 @@ function createRuntime(): LineAgentRuntime {
     board.finished(result.attemptId, "transcript" in result ? result.transcript : null);
     const request = await store.findByAttempt(result.attemptId);
     if (request?.replyTarget.startsWith(SIMULATOR_PREFIX)) await simulator.handleCallFinished(result);
+    // Read again: the agent has just classified the call and stored its outcome.
+    const settled = await store.findByAttempt(result.attemptId).catch(() => request);
+    await recorder.finished(result, settled, board.get(result.attemptId));
   };
 
   // Every placed call shows on the console board; a call the carrier refused shows as failed.
@@ -101,12 +114,16 @@ function createRuntime(): LineAgentRuntime {
         const simulator = inner.kind === "simulator";
         // Speech-paced simulated calls stream their lines like a real call; quick ones are played back.
         board.placed(job.attemptId, job.brief.restaurantNameKo, simulator && config.simulatedCallDelayMs >= 0, simulator);
+        const dialled = simulator ? null : resolvePhone(phoneBook, config.phoneAllowlist, job.phoneRef);
+        await recorder.started({ attemptId: job.attemptId, phoneRef: job.phoneRef, targetName: job.brief.restaurantNameKo }, inner.kind, dialled);
         try {
           const callId = await inner.place(job);
           board.phase(job.attemptId, inner.kind === "simulator" ? "talking" : "ringing");
+          await recorder.placed(job.attemptId, callId);
           return callId;
         } catch (error) {
           board.phase(job.attemptId, "failed");
+          await recorder.failedToPlace(job.attemptId, error);
           throw error;
         }
       },
@@ -172,7 +189,7 @@ function createRuntime(): LineAgentRuntime {
     },
   });
   const runtime: LineAgentRuntime = {
-    config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, attemptToken, callTargets, phoneBook,
+    config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, attemptToken, callTargets, phoneBook, callRecords,
     lineEvents: new AnsimAgent({ ...ansimOptions(realLine, loadLineImage), flexCards: process.env.ANSIM_CARD_STYLE === "flex", report }),
     simulatorEvents: process.env.ANSIM_SIMULATOR === "photos"
       ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : simulator,

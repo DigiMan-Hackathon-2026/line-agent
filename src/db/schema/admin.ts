@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigserial, boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigserial, boolean, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 // Admin dashboard: the phone numbers the KAT AI caller may dial. A number is
 // callable only after its owner agreed to AI calls (the check below), and every
@@ -50,5 +50,45 @@ export const adminCallTargetChanges = pgTable(
   (table) => [
     check("admin_call_target_changes_action_ck", sql`${table.action} in ('create', 'update', 'delete')`),
     index("admin_call_target_changes_at_idx").on(table.at),
+  ],
+);
+
+// One row per AI call attempt for the admin call log. It outlives the dining
+// request (which expires within hours) and is purged at expires_at.
+export const adminCallRecords = pgTable(
+  "admin_call_records",
+  {
+    attemptId: text("attempt_id").primaryKey(),
+    requestId: text("request_id"),
+    phoneRef: text("phone_ref").notNull(),
+    targetName: text("target_name").notNull(),
+    phoneMasked: text("phone_masked"),
+    carrier: text("carrier").notNull(),
+    providerCallId: text("provider_call_id"),
+    status: text("status").notNull(),
+    outcomeKind: text("outcome_kind"),
+    outcomeSummary: text("outcome_summary"),
+    offeredTime: text("offered_time"),
+    confirmedTime: text("confirmed_time"),
+    partySize: integer("party_size"),
+    transcript: jsonb("transcript").$type<{ speaker: "ai" | "shop"; text: string }[]>().notNull().default(sql`'[]'::jsonb`),
+    error: text("error"),
+    placedAt: timestamp("placed_at", { withTimezone: true }).notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    check("admin_call_records_attempt_id_ck", sql`${table.attemptId} ~ '^[A-Za-z0-9_-]{8,64}$'`),
+    check("admin_call_records_carrier_ck", sql`${table.carrier} in ('simulator', 'kat', 'twilio')`),
+    check("admin_call_records_status_ck", sql`${table.status} in ('placing', 'ringing', 'ended', 'not_connected', 'lost', 'failed_to_place')`),
+    check(
+      "admin_call_records_outcome_ck",
+      sql`${table.outcomeKind} is null or ${table.outcomeKind} in ('no_answer', 'declined', 'alternate_offered', 'confirmed', 'walk_in', 'unknown')`,
+    ),
+    check("admin_call_records_transcript_ck", sql`jsonb_typeof(${table.transcript}) = 'array'`),
+    index("admin_call_records_placed_idx").on(table.placedAt),
+    index("admin_call_records_ref_idx").on(table.phoneRef, table.placedAt),
+    index("admin_call_records_expires_idx").on(table.expiresAt),
   ],
 );
