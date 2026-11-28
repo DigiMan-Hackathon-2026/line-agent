@@ -107,7 +107,7 @@ export function LineAgentSimulator({ calls, token, photoTitle, welcome }: { call
     else if (action.type === "message") void send({ text: action.text }, action.text);
     else if (action.type === "postback") void send(
       { data: action.data },
-      action.displayText ?? (photos && action.data.startsWith("ansim-drug:") ? null : `［${action.label}］`),
+      action.displayText ?? (photos && /^(ansim-(?:drug|clinic):|ansim:photo:clinic:retake$)/u.test(action.data) ? null : `［${action.label}］`),
     );
     else picker.current?.click(); // camera / camera roll: the image picker stands in for LINE's
   }

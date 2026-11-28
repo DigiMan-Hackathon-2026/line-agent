@@ -4,7 +4,7 @@ import type { LineEvent, LineMessage } from "../line-agent/line/types";
 import { MemoryAgentStore } from "../line-agent/store";
 import { kusuriLookup } from "./adapters.server";
 import { AnsimAgent, type DrugLookup, type MatchingLookup } from "./agent";
-import { chikumyeonLookup, kurinikkuLookup } from "./matching.server";
+import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup } from "./matching.server";
 import menu from "./menu.json";
 import type { Event } from "./telemetry";
 
@@ -124,6 +124,73 @@ describe("찍으면 안심 LINE flow", () => {
     if (action && action.type === "message") await agent.handleEvent(textEvent("address-confirmed", action.text));
     expect(clinicLookup).toHaveBeenCalledTimes(2);
     expect(line.sent.at(-2)?.message).toMatchObject({ type: "flex", altText: expect.stringContaining("클리닉 공식 정보") });
+  });
+
+  it("opens only the explicitly selected clinic branch through the Kurinikku candidate API", async () => {
+    const north = { id: "NORTH123", name: "가상클리닉", address: "서울 마포구 가상로 13", ref_date: "2026-11-01" };
+    const south = { id: "SOUTH123", name: "가상클리닉", address: "서울 강남구 가상로 23", ref_date: "2026-11-02" };
+    const reading = { clinic_name: "ガサン医院", region_hint: "ソウル" };
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ status: "candidates", reading, candidates: [
+        { id: north.id, label: "가상클리닉・마포", address: north.address },
+        { id: south.id, label: "가상클리닉・강남", address: south.address },
+      ] }))
+      .mockResolvedValueOnce(Response.json({ status: "confirmed", clinic: north }))
+      .mockResolvedValueOnce(Response.json({ status: "confirmed", clinic: { ...south, address: north.address } }))
+      .mockResolvedValueOnce(Response.json({ status: "confirmed", clinic: south }));
+    vi.stubGlobal("fetch", fetcher);
+    const { agent, line } = setup(null, null, {
+      loadImage: async () => Buffer.from("89504e470d0a1a0a", "hex"), flexCards: true,
+      clinicPhoto: kurinikkuPhotoLookup("http://127.0.0.1:8000", "fixture"),
+    });
+    await selectPhoto(agent, "clinic", "branch-mode");
+    await agent.handleEvent(image("multi-branch"));
+    const offered = line.sent.at(-1)!.message;
+    expect(JSON.stringify(offered)).toContain(north.address);
+    expect(JSON.stringify(offered)).toContain(south.address);
+    expect(JSON.stringify(offered)).not.toContain("ykiho=");
+    const pick = candidateActions(offered).find(({ label }) => label.includes("2번 지점 선택"))!;
+    const select = (id: string, userId = "user") => agent.handleEvent({
+      ...image(id), source: { type: "user", userId }, type: "postback", postback: { data: pick.data },
+    });
+    await select("foreign-branch", "another-user");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await select("wrong-branch-id");
+    expect(JSON.stringify(line.sent.at(-1)!.message)).not.toContain("ykiho=");
+    await select("wrong-branch-address");
+    expect(JSON.stringify(line.sent.at(-1)!.message)).not.toContain("ykiho=");
+    await select("right-branch");
+    const confirmed = JSON.stringify(line.sent.at(-2)!.message);
+    expect(confirmed).toContain(south.address);
+    expect(confirmed).toContain(`ykiho=${south.id}`);
+    expect(confirmed).not.toContain(`ykiho=${north.id}`);
+    expect(fetcher).toHaveBeenLastCalledWith(new URL("http://127.0.0.1:8000/v1/clinic/select"), expect.objectContaining({
+      body: JSON.stringify({ candidate_id: south.id, reading }),
+      headers: { "content-type": "application/json", authorization: "Bearer fixture" },
+    }));
+    await select("used-branch");
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  });
+
+  it("keeps the clinic mode on retake and invalidates branch buttons from the previous photo", async () => {
+    const alternate = { ...clinic, address: "서울 예시로 14", opening: { ...clinic.opening, url: "https://www.hira.or.kr/?branch=14" } };
+    const read = vi.fn().mockResolvedValueOnce({ candidates: [clinic, alternate], confirmed: null })
+      .mockResolvedValueOnce({ candidates: [alternate], confirmed: alternate });
+    const { agent, line, readImage } = setup(null, null, {
+      clinicPhoto: read, loadImage: async () => Buffer.from("image"), flexCards: true,
+    });
+    await selectPhoto(agent, "clinic", "retake-mode");
+    await agent.handleEvent(image("cropped-address"));
+    const [pick, , retake] = candidateActions(line.sent.at(-1)!.message);
+    await agent.handleEvent({ ...image("retake-action"), type: "postback", postback: { data: retake.data } });
+    expect(line.sent.at(-1)!.message.quickReply).toMatchObject({ items: [{ action: { type: "camera" } }] });
+    expect(JSON.stringify(line.sent.at(-1)!.message)).toContain("병원 이름과 주소가 보이는");
+    await agent.handleEvent(image("address-in-frame"));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(readImage).not.toHaveBeenCalled();
+    expect(JSON.stringify(line.sent.at(-1)!.message)).toContain(alternate.address);
+    await agent.handleEvent({ ...image("old-branch"), type: "postback", postback: { data: pick.data } });
+    expect(line.sent.at(-1)!.message).toMatchObject({ type: "text", text: expect.stringContaining("선택 시간이 지났어요") });
   });
 
   it("keeps unverified products in separate cards with official search and retake actions", async () => {

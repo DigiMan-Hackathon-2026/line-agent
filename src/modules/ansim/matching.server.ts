@@ -60,7 +60,7 @@ function localPost(value: string, setting: string, timeout: number, token?: stri
   };
 }
 
-function kurinikkuResult(result: Record<string, unknown>): Awaited<ReturnType<ClinicLookup>> {
+function kurinikkuResult(result: Record<string, unknown>, post: ReturnType<typeof localPost>): Awaited<ReturnType<ClinicLookup>> {
   if (result.status === "confirmed") {
     const row = record(result.clinic);
     const confirmed = clinic(row, row.id, row.ref_date);
@@ -72,7 +72,17 @@ function kurinikkuResult(result: Record<string, unknown>): Awaited<ReturnType<Cl
       const row = record(value);
       const name = field(row.label, 100);
       const address = field(row.address, 300);
-      return name && address ? [{ name, address }] : [];
+      if (!name || !address) return [];
+      const candidateId = field(row.id, 256);
+      const select = /^[A-Za-z0-9+/=]+$/u.test(candidateId) ? async () => {
+        const selected = await post("/v1/clinic/select", {
+          candidate_id: candidateId, reading: result.reading ?? null,
+        });
+        const chosen = record(selected.clinic);
+        return selected.status === "confirmed" && chosen.id === candidateId
+          ? clinic(chosen, chosen.id, chosen.ref_date) : null;
+      } : undefined;
+      return [{ name, address, select }];
     });
     return { candidates, confirmed: null };
   }
@@ -88,7 +98,7 @@ export function kurinikkuLookup(value: string | undefined, token?: string): Clin
     const address = /\s+(?=서울(?:특별시|시)?\s|[가-힣]{1,8}구\s+\S+\s+\d)/u.exec(text);
     return kurinikkuResult(await post("/v1/clinic/identify-reading", {
       clinic_name: address ? text.slice(0, address.index).trim() : text,
-    }));
+    }), post);
   };
 }
 
@@ -104,7 +114,7 @@ export function kurinikkuPhotoLookup(value: string | undefined, token?: string) 
     if (!type) return { candidates: [], confirmed: null };
     const form = new FormData();
     form.append("image", new Blob([new Uint8Array(image)], { type }), "photo");
-    return kurinikkuResult(await post("/v1/clinic/identify-image", form));
+    return kurinikkuResult(await post("/v1/clinic/identify-image", form), post);
   };
 }
 
