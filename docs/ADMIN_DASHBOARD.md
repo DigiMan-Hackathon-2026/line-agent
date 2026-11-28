@@ -7,6 +7,7 @@
 - **AI 전화 번호부**(`/admin/phones`): KAT AI가 걸 수 있는 병원·약국·테스트 번호를 관리합니다.
 - **통화 기록**(`/admin/calls`): AI가 건 전화의 결과와 대본을 보고, AI 전화 전체 스위치를 켜고 끕니다.
 - **서비스 상태**(`/admin/status`): 모듈 연결, LINE 요청 처리 현황, 현재 설정을 봅니다.
+- **LINE 발송량**(`/admin/line`): 이번 달 유료 메시지 한도와 사용량, 최근 7일 답장·푸시 건수, 친구 수를 봅니다.
 
 ## AI 전화 번호부
 
@@ -50,6 +51,14 @@
 - 모니터는 `clinic_photo`, `drug_photo` 단계를 받지 못하던 문제를 고쳤고, `/status`에 단계별 집계(`stages`)를 더했습니다. 기존 필드는 그대로입니다.
 - **현재 설정**: 환경, 통화 모드, 저장소, LINE 연결, 사진 인식 스위치, 카드 형식, 하루 통화 한도를 읽기 전용으로 보여 줍니다. 비밀값은 보여 주지 않습니다.
 
+## LINE 발송량
+
+- LINE Messaging API의 조회용 GET만 부릅니다(`/message/quota`, `/message/quota/consumption`, `/message/delivery/{reply,push,multicast,broadcast}`, `/insight/followers`). 메시지를 보내지 않고 한도도 쓰지 않습니다.
+- 이번 달 유료 메시지 사용량과 한도, 남은 건수, 지금 속도로 본 월말 예상, 초기화 날짜(매월 1일, UTC+9)를 보여 줍니다. 월말 예상이 한도를 넘으면 경고합니다. 한도를 넘으면 푸시는 실패하고 답장만 나갑니다.
+- 답장은 무료이고, 푸시·멀티캐스트·브로드캐스트만 한도에서 빠집니다. 최근 7일은 LINE이 하루가 끝난 뒤 집계한 값이라 오늘 값은 없고 어제 값도 「집계 전」일 수 있습니다.
+- 친구 수는 LINE이 계정 종류에 따라 주지 않을 수 있고, 그때는 칸을 숨깁니다.
+- 1분 동안은 같은 값을 다시 쓰고, 집계가 끝난 지난 날짜는 프로세스가 살아 있는 동안 다시 묻지 않습니다.
+
 ## 접근
 
 | 환경 | 접근 방법 |
@@ -65,5 +74,6 @@
 - 번호부와 통화 기록은 `LINE_AGENT_STORE=postgres`일 때 통화를 거는 앱과 같은 DB를 씁니다. AWS에서는 KAT 통화를 거는 `operator` 컨테이너(3121)의 DB에 마이그레이션 `0010_admin_call_targets.sql`, `0011_admin_call_records.sql`, `0012_admin_switch_events.sql`을 적용하고, 관리자 화면도 그 컨테이너로 연결해야 합니다. 진행 중 통화 표시는 그 컨테이너의 메모리(통화 보드)를 읽으므로 다른 컨테이너에서는 보이지 않습니다.
 - `0010`~`0012`는 `digiman_runtime` 역할에만 권한을 줍니다. 운영 DB처럼 전용 런타임 역할을 쓰면 `admin_call_targets`·`admin_call_records`에 select·insert·update·delete를, `admin_call_target_changes`·`admin_switch_events`에 select·insert를, 두 테이블의 id 시퀀스에 usage를 따로 줘야 합니다.
 - `ADMIN_ACCESS_TOKEN`은 Secrets Manager에 두고 컨테이너 비밀값으로 넣습니다.
+- LINE 발송량 화면은 그 컨테이너에 `LINE_CHANNEL_ACCESS_TOKEN`이 있어야 합니다. 지금 operator 컨테이너에는 없습니다. 토큰이 없으면 화면에 그렇게 안내합니다.
 - 서비스 상태 화면을 띄우는 컨테이너에는 `ANSIM_MONITOR_PORT`, `ANSIM_KURINIKKU_URL`, `ANSIM_KUSURI_URL`, `ANSIM_MATCHING_URL`이 있어야 하고, 음성 중계 포트가 8787이 아니면 `VOICE_BRIDGE_PORT`도 맞춰야 합니다. 같은 ECS 태스크 안이므로 모두 `127.0.0.1` 주소입니다.
 - 메모리 저장소(`LINE_AGENT_STORE` 미설정)에서는 재시작하면 번호부와 통화 기록이 비고, 번호부 화면에 그렇게 표시됩니다.
