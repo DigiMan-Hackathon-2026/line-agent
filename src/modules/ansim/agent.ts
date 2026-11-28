@@ -47,7 +47,7 @@ export interface MatchingLookup {
   drug(name: string): Promise<DrugMatch | null>;
 }
 
-const photoHelp = "種類を選んでから写真を送ってください。診療所の名前や薬の名前と規格を入力して調べることもできます。\n\n사진 유형을 고른 뒤 사진을 보내 주세요. 병원 이름이나 약 이름·함량을 입력해서 조회할 수도 있어요.";
+const photoHelp = "種類を選んでから写真を送ってください。\n診療所の名前や薬の名前と規格を入力して調べることもできます。\n\n사진 유형을 고른 뒤 사진을 보내 주세요.\n병원 이름이나 약 이름·함량을 입력해서 조회할 수도 있어요.";
 const choosePhotoFirst = "下のボタンで種類を選んでから、写真を送り直してください。\n\n아래 버튼에서 사진 유형을 고른 뒤 사진을 다시 보내 주세요.";
 const photoActions = { clinic: menu.clinic, drug: menu.drug };
 type PhotoKind = keyof typeof photoActions;
@@ -61,20 +61,20 @@ type Answer = { messages: LineMessage[]; outcome: Outcome };
 const photoNotice = {
   clinic: {
     title: "広告の写真を送る · 광고 사진 보내기",
-    detail: "クリニック名と住所が見える写真を1枚選んでください。個人情報は隠してください。\n\n병원 이름과 주소가 보이는 사진 한 장을 골라 주세요. 개인정보는 가려 주세요.",
+    detail: "クリニック名と住所が見える写真を1枚選んでください。\n個人情報は隠してください。\n\n병원 이름과 주소가 보이는 사진 한 장을 골라 주세요.\n개인정보는 가려 주세요.",
     external: "画像は外部AIで読み取ります。\n외부 AI가 사진을 읽어요.",
   },
   drug: {
     title: "薬の箱の写真を送る · 약 포장 사진 보내기",
-    detail: "薬の名前が見える写真を1枚選んでください。処方箋や個人情報の写った写真は送らないでください。\n\n약 이름이 보이는 사진 한 장을 골라 주세요. 처방전이나 개인정보가 보이는 사진은 보내지 마세요.",
+    detail: "薬の名前が見える写真を1枚選んでください。\n処方箋や個人情報の写った写真は送らないでください。\n\n약 이름이 보이는 사진 한 장을 골라 주세요.\n처방전이나 개인정보가 보이는 사진은 보내지 마세요.",
     external: "画像はGeminiで読み取ります。\nGemini가 사진을 읽어요.",
   },
 };
 const retry = "名前・支店名、または薬の名前が見える写真をもう一度送ってください。\n이름과 지점명 또는 약 이름이 보이는 사진을 다시 보내 주세요.";
-const drugPhotoRetry = "薬の名前を読み取れませんでした。名前がはっきり見える写真を送ってください。\n약 이름을 읽지 못했어요. 이름이 잘 보이도록 다시 찍어 주세요.";
+const drugPhotoRetry = "薬の名前を読み取れませんでした。\n名前がはっきり見える写真を送ってください。\n약 이름을 읽지 못했어요.\n이름이 잘 보이도록 다시 찍어 주세요.";
 const drugPhotoSource = "公式サイトで製品名を検索すると、成分や承認情報が確認できます。\n\n공식 사이트 ‘의약품안전나라’에서 제품명으로 검색하면 성분과 허가 정보를 확인할 수 있어요.";
 const drugRetry = "公式情報を調べるには、箱に書かれた名前と規格を「!薬 名前 規格」の形で送ってください。\n공식 정보를 조회하려면 포장에 적힌 이름과 함량을 ‘!약 이름 함량’ 형식으로 보내 주세요.";
-const unavailable = "公式情報を読み込めませんでした。少し待ってからもう一度お試しください。\n공식 정보를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.";
+const unavailable = "公式情報を読み込めませんでした。\n少し待ってからもう一度お試しください。\n공식 정보를 불러오지 못했어요.\n잠시 뒤 다시 시도해 주세요.";
 const drugForm = /[가-힣]{2,}\s*(?:서방정|장용정|캡슐|캅셀|시럽|연고|크림|현탁액|과립|정)(?:\s*\d+(?:\.\d+)?\s*(?:밀리그램|밀리그람|mg|mcg|ml|밀리리터|g|그램|그람|%))?/giu;
 const dosageDescription = /^(?:흰색|백색|미백색|황색|노란색|원형|타원형|장방형|경질|연질|장용|서방|필름|코팅)*(?:정제?|캡슐|캅셀|시럽|연고|크림|현탁액|과립)$/u;
 const strengthLabel = /\d+(?:[.,]\d+)?\s*(?:마이크로그램|마이크로그람|밀리그램|밀리그람|밀리리터|밀리(?![가-힣])|그램|그람|국제단위|mcg|[μµ]g|mg|ml|iu|g|l|%)(?![a-z])/giu;
@@ -231,7 +231,7 @@ function clinicMessages({ matches, addressed }: { matches: ClinicCandidate[]; ad
   if (!matches.length) return [message("照合できる資料が見つかりませんでした。\n일치하는 기관 자료를 찾지 못했어요.\n\n" + retry, true)];
   if (addressed.length !== 1) {
     const candidates = matches.slice(0, 4).map(({ name, address }) => `・${name} · ${address}`).join("\n");
-    const guidance = "支店を特定できませんでした。名前と住所の見える写真を送るか、「!クリニック 名前 住所」の形で送ってください。\n지점을 확인하지 못했어요. 이름과 주소가 보이는 사진을 보내거나, ‘!클리닉 이름 주소’ 형식으로 보내 주세요.";
+    const guidance = "支店を特定できませんでした。\n名前と住所の見える写真を送るか、「!クリニック 名前 住所」の形で送ってください。\n지점을 확인하지 못했어요.\n이름과 주소가 보이는 사진을 보내거나, ‘!클리닉 이름 주소’ 형식으로 보내 주세요.";
     if (flex) return [ansimCard({
       tone: "clinic", eyebrow: "クリニック候補 · 클리닉 후보", title: "この住所ですか？ · 이 주소인가요?",
       rows: matches.slice(0, 4).map(({ name, address }) => ({ label: name, value: address })),
@@ -268,7 +268,7 @@ function drugMessage(info: DrugInfo, flex = false): LineMessage {
     return `・${name}${amount ? ` ${amount}` : ""}`;
   }).join("\n");
   const basis = info.per && info.ingredients.some(({ code }) => code && info.amounts?.[code])
-    ? `\n表示の基準 · 표시 기준: ${info.per_ja ? `${info.per_ja} / ` : ""}${info.per}\n1回の服用量ではありません。 · 1회 복용량이 아니에요.` : "";
+    ? `\n表示の基準 · 표시 기준: ${info.per_ja ? `${info.per_ja} / ` : ""}${info.per}\n1回の服用量ではありません。\n1회 복용량이 아니에요.` : "";
   const safeIngredients = ingredients.length <= 750 && ingredients ? ingredients : "成分は公式資料をご確認ください。\n성분은 공식 자료를 확인해 주세요.";
   const gaps = info.unrecognized_ingredients?.length ? "\n一部の成分を確認できませんでした。\n일부 성분은 확인하지 못했어요." : "";
   const excerpt = (efficacy: string[], cautions: Caution[]) => [
@@ -322,7 +322,7 @@ export class AnsimAgent {
       ],
     });
     const items = Object.values(photoChoice).map((action) => ({ type: "action" as const, action }));
-    return { type: "text", text: `${title}\n\n${detail}`, quickReply: { items } };
+    return { type: "text", text: `${title.replace(" · ", "\n")}\n\n${detail}`, quickReply: { items } };
   }
 
   private requestPhoto(kind: PhotoKind): LineMessage {
@@ -503,7 +503,7 @@ export class AnsimAgent {
       return { output: message(`製品を特定できませんでした · 제품을 특정하지 못했어요\n${name}\n\n${candidates.length ? candidates.join("\n") + "\n\n" : ""}${drugRetry}`, true), matched: false, unavailable: false };
     }));
     const confirmed = results.filter(({ matched }) => matched).length;
-    const messages = [...results.map(({ output }) => output), message("薬剤師に見せる質問 · 약사에게 보여줄 질문\n\n제가 받은 약의 정확한 제품명과 성분을 확인해 주실 수 있나요? 제가 이미 복용 중인 약과 함께 사용해도 되는지도 확인 부탁드립니다.\n\n受け取った薬の製品名と成分、すでに使っている薬と一緒に使えるかを薬剤師に確認してください。", confirmed < results.length)];
+    const messages = [...results.map(({ output }) => output), message("薬剤師に見せる質問 · 약사에게 보여줄 질문\n\n제가 받은 약의 정확한 제품명과 성분을 확인해 주실 수 있나요?\n제가 이미 복용 중인 약과 함께 사용해도 되는지도 확인 부탁드립니다.\n\n受け取った薬の製品名と成分、すでに使っている薬と一緒に使えるかを薬剤師に確認してください。", confirmed < results.length)];
     return { messages, outcome: confirmed === results.length ? "ok" : confirmed ? "partial" : results.some((result) => result.unavailable) ? "unavailable" : "retry" };
   }
 }

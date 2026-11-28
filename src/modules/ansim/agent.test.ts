@@ -262,6 +262,7 @@ describe("찍으면 안심 LINE flow", () => {
     expect(info).toHaveBeenCalledWith(item.item_seq);
     expect(output()).toContain("공식 원문");
     expect(output()).toContain("약사에게 보여줄 질문");
+    expect(output()).toContain("확인해 주실 수 있나요?\n제가 이미 복용 중인 약과 함께 사용해도 되는지도 확인 부탁드립니다.");
   });
 
   it("shows names without a strength and ignores group photos and duplicate webhook events", async () => {
@@ -307,7 +308,16 @@ describe("찍으면 안심 LINE flow", () => {
       type: "flex", altText: expect.stringContaining("약 포장 사진 보내기"),
       quickReply: { items: [{ action: { type: "cameraRoll", label: "写真を選ぶ · 사진 고르기" } }] },
     });
-    expect(JSON.stringify(line.sent.at(-1)?.message)).toContain("Gemini가 사진을 읽어요");
+    const notice = line.sent.at(-1)?.message;
+    const detail = notice?.type === "flex" && notice.contents.type === "bubble" ? notice.contents.body.contents[0] : null;
+    expect(detail).toMatchObject({
+      type: "text",
+      text: expect.stringContaining("写真を1枚選んでください。\n処方箋や個人情報"),
+    });
+    expect(detail).toMatchObject({
+      text: expect.stringContaining("사진 한 장을 골라 주세요.\n처방전이나 개인정보"),
+    });
+    expect(detail).toMatchObject({ text: expect.stringContaining("Gemini가 사진을 읽어요.") });
     expect(loadImage).not.toHaveBeenCalled();
     await agent.handleEvent(image("drug-after-button"));
     expect(drugPhoto).toHaveBeenCalledExactlyOnceWith(Buffer.from("image"));
