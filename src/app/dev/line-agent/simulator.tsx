@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { cardColors, DRUG_DETAIL_LABEL, DRUG_INFO_LABEL } from "../../../modules/ansim/cards";
 import ansimMenu from "../../../modules/ansim/menu.json";
 import { closeDrugDetailClass, closeDrugDetailLabel, DrugDetailHeader } from "../../drug-info/detail-header";
@@ -290,9 +290,20 @@ const textSizes: Record<string, string> = { xxs: "10px", xs: "11px", sm: "13px",
 /** Rough HTML stand-in for LINE Flex: enough to judge layout and colours in rehearsal. */
 function FlexNode({ node, onAction }: { node: Node; onAction: (action: Action) => void }) {
   if (node.type === "text") {
+    const action = node.action;
+    const style: CSSProperties = {
+      color: node.color ?? "#504e49", fontWeight: node.weight === "bold" ? 700 : 400,
+      fontSize: textSizes[node.size ?? "md"], textAlign: node.align === "end" ? "right" : node.align === "center" ? "center" : "left",
+      flex: node.flex, lineHeight: 1.45, whiteSpace: node.wrap ? "pre-wrap" : undefined, overflowWrap: "anywhere",
+    };
+    if (action?.type === "postback") return (
+      <button type="button" className="w-full cursor-pointer underline underline-offset-2" style={style} onClick={() => onAction(action)}>
+        {node.text}
+      </button>
+    );
     const spans = Array.isArray(node.contents) ? node.contents : null;
     return (
-      <p style={{ color: node.color ?? "#504e49", fontWeight: node.weight === "bold" ? 700 : 400, fontSize: textSizes[node.size ?? "md"], textAlign: (node.align === "end" ? "right" : node.align === "center" ? "center" : "left"), flex: node.flex, lineHeight: 1.45, whiteSpace: node.wrap ? "pre-wrap" : undefined, overflowWrap: "anywhere" }}>
+      <p style={style}>
         {spans ? spans.map((span, index) => <span key={index} style={{ color: span.color }}>{span.text}</span>) : node.text}
       </p>
     );

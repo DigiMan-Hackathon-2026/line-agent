@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { kusuriLookup } from "../../modules/ansim/adapters.server";
-import { cardColors, DRUG_DETAIL_TITLE, DRUG_INFO_LABEL } from "../../modules/ansim/cards";
+import { cardColors, DRUG_DETAIL_TITLE, DRUG_INFO_LABEL, DRUG_PURPOSE_LABEL } from "../../modules/ansim/cards";
 import { drugDetailLiffId, formatDrugInfo, officialDrugUrl } from "../../modules/ansim/drug-info";
 import { DrugDetailControls } from "./detail-controls";
 
@@ -32,6 +32,13 @@ async function DrugDetail({ searchParams }: { searchParams: DetailParams }) {
           <h2 className="break-words text-lg font-bold" lang="ko">{info.product.name}</h2>
         </section>
         <div className="space-y-4 p-4">
+          {details.purpose && (
+            <section className="space-y-1">
+              <h3 className="text-xs font-bold" style={{ color: cardColors.muted }}>{DRUG_PURPOSE_LABEL}</h3>
+              <p className="whitespace-pre-wrap break-words text-sm font-bold" lang="ja">{details.purpose.ja}</p>
+              <p className="whitespace-pre-wrap break-words text-sm" lang="ko">{details.purpose.ko}</p>
+            </section>
+          )}
           <section className="space-y-1">
             <h3 className="text-xs" style={{ color: cardColors.muted }}>成分 · 성분</h3>
             <p className="whitespace-pre-wrap break-words text-sm font-bold">{details.ingredients}</p>
