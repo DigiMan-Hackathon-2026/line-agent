@@ -5,3 +5,4 @@ export * from "./progress";
 export * from "./moderation";
 export * from "./observability";
 export * from "./line-agent";
+export * from "./admin";

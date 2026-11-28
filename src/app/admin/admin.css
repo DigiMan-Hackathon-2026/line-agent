@@ -1,0 +1,170 @@
+/* Admin dashboard: a quiet, dense operator surface on the app's palette. */
+/* In the components layer so Tailwind utilities on the same element win. */
+@layer components {
+  .admin-root {
+    --admin-bg: #f6f5f9;
+    --admin-surface: #ffffff;
+    --admin-muted: #6a6480;
+    --admin-line: #e4e0ee;
+    --admin-ink: #24203a;
+    --admin-primary: #5b3f8a;
+    --admin-primary-soft: #efe9f8;
+    --admin-ok: #2f6b4f;
+    --admin-ok-soft: #e6f2ec;
+    --admin-warn: #8a5a00;
+    --admin-warn-soft: #fbf1dc;
+    --admin-danger: #a2283b;
+    --admin-danger-soft: #fbe9ec;
+    background: var(--admin-bg);
+    color: var(--admin-ink);
+    font-feature-settings: "tnum";
+  }
+
+  .admin-card {
+    background: var(--admin-surface);
+    border: 1px solid var(--admin-line);
+    border-radius: 12px;
+  }
+
+  .admin-eyebrow {
+    margin: 0 0 2px;
+    color: var(--admin-muted);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  .admin-input {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 1px solid var(--admin-line);
+    border-radius: 8px;
+    background: var(--admin-surface);
+    color: var(--admin-ink);
+    font: inherit;
+    font-weight: 400;
+  }
+
+  .admin-input:focus-visible,
+  .admin-button:focus-visible,
+  .admin-link:focus-visible {
+    outline: 2px solid var(--admin-primary);
+    outline-offset: 2px;
+  }
+
+  .admin-input[aria-invalid="true"] {
+    border-color: var(--admin-danger);
+  }
+
+  .admin-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--admin-line);
+    border-radius: 8px;
+    background: var(--admin-surface);
+    color: var(--admin-ink);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .admin-button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .admin-button-primary {
+    border-color: var(--admin-primary);
+    background: var(--admin-primary);
+    color: white;
+  }
+
+  .admin-button-danger {
+    border-color: var(--admin-danger-soft);
+    background: var(--admin-danger-soft);
+    color: var(--admin-danger);
+  }
+
+  .admin-button-small {
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+
+  .admin-link {
+    color: var(--admin-primary);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .admin-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .admin-badge-ok { background: var(--admin-ok-soft); color: var(--admin-ok); }
+  .admin-badge-warn { background: var(--admin-warn-soft); color: var(--admin-warn); }
+  .admin-badge-danger { background: var(--admin-danger-soft); color: var(--admin-danger); }
+  .admin-badge-neutral { background: var(--admin-primary-soft); color: var(--admin-primary); }
+
+  .admin-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+
+  .admin-table th {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--admin-line);
+    color: var(--admin-muted);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .admin-table td {
+    padding: 12px;
+    border-bottom: 1px solid var(--admin-line);
+    vertical-align: middle;
+  }
+
+  .admin-table tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .admin-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    color: var(--admin-muted);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .admin-nav-item[aria-current="page"] {
+    background: var(--admin-primary-soft);
+    color: var(--admin-primary);
+  }
+
+  .admin-nav-item[aria-disabled="true"] {
+    opacity: 0.5;
+  }
+}

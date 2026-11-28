@@ -58,6 +58,11 @@ export class CallBoard {
     this.phase(attemptId, call.turns.length || call.answeredAt !== null ? "ended" : "failed");
   }
 
+  get(attemptId: string): BoardCall | null {
+    const call = this.find(attemptId);
+    return call ? { ...call, turns: [...call.turns] } : null;
+  }
+
   list(): BoardCall[] {
     return this.calls.map((call) => ({ ...call, turns: [...call.turns] })).reverse();
   }
