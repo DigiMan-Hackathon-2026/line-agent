@@ -77,6 +77,10 @@ export async function POST(request: NextRequest) {
   } else {
     return new Response(null, { status: 400 });
   }
-  await runtime.simulatorEvents.handleEvent(event);
+  try {
+    await runtime.simulatorEvents.handleEvent(event);
+  } finally {
+    if (event.type === "message" && event.message.type === "image") runtime.simulatorImages.delete(event.message.id);
+  }
   return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });
 }

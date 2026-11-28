@@ -1,0 +1,28 @@
+FROM node:24.19.0-bookworm-slim AS build
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN npm install --global pnpm@12.21.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY next.config.ts tsconfig.json postcss.config.mjs ./
+COPY src ./src
+COPY public ./public
+COPY data ./data
+COPY research/desk/substamp/station-cards.draft.json ./research/desk/substamp/
+COPY scripts/db/quest-search-locations.json ./scripts/db/
+RUN pnpm build
+
+FROM node:24.19.0-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 LINE_AGENT_OCR_LANG_PATH=/usr/share/tesseract-ocr/5/tessdata
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr-kor tesseract-ocr-jpn \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build --chown=node:node /app/package.json /app/next.config.ts /app/tsconfig.json ./
+COPY --from=build --chown=node:node /app/public ./public
+COPY --from=build --chown=node:node /app/data ./data
+COPY --from=build --chown=node:node /app/node_modules ./node_modules
+COPY --from=build --chown=node:node /app/.next ./.next
+USER node
+EXPOSE 3120
+CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3120"]

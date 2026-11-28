@@ -1,0 +1,210 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: One private-access Fargate task for Doredore photo testing over Session Manager.
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  Subnets:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Subnets with an Internet Gateway route for outbound HTTPS.
+  RegistryStack:
+    Type: String
+  LineImage:
+    Type: String
+  ClinicImage:
+    Type: String
+  DrugImage:
+    Type: String
+  MatchingImage:
+    Type: String
+  ClinicGeminiSecret:
+    Type: String
+  DrugGeminiSecret:
+    Type: String
+Resources:
+  ContainerLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/ecs/${AWS::StackName}'
+      RetentionInDays: 7
+  Network:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Doredore Fargate task with outbound HTTPS and no inbound ports
+      VpcId: !Ref VpcId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+  ClinicToken:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub '${AWS::StackName}/clinic-token'
+      Description: Shared token between the local clinic API and the LINE app
+      GenerateSecretString:
+        PasswordLength: 48
+        ExcludePunctuation: true
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: PullImagesAndLoadSecrets
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action: [ecr:BatchCheckLayerAvailability, ecr:BatchGetImage, ecr:GetDownloadUrlForLayer]
+                Resource: !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${RegistryStack}/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt ContainerLogs.Arn
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: [!Ref ClinicToken, !Ref ClinicGeminiSecret, !Ref DrugGeminiSecret]
+  SessionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ecs-tasks.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: SessionManagerChannel
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [ssmmessages:CreateControlChannel, ssmmessages:CreateDataChannel, ssmmessages:OpenControlChannel, ssmmessages:OpenDataChannel]
+                Resource: '*'
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: !Ref AWS::StackName
+  Task:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: !Ref AWS::StackName
+      RequiresCompatibilities: [FARGATE]
+      NetworkMode: awsvpc
+      RuntimePlatform: { CpuArchitecture: X86_64, OperatingSystemFamily: LINUX }
+      Cpu: '1024'
+      Memory: '4096'
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt SessionRole.Arn
+      ContainerDefinitions:
+        - Name: line
+          Image: !Ref LineImage
+          Essential: true
+          LinuxParameters: { InitProcessEnabled: true }
+          DependsOn:
+            - { ContainerName: clinic, Condition: HEALTHY }
+            - { ContainerName: drug, Condition: HEALTHY }
+            - { ContainerName: matching, Condition: HEALTHY }
+          Environment:
+            - { Name: APP_ENV, Value: preview }
+            - { Name: LINE_AGENT_SIMULATOR, Value: '1' }
+            - { Name: LINE_AGENT_CALLS, Value: 'off' }
+            - { Name: ANSIM_SIMULATOR, Value: photos }
+            - { Name: ANSIM_CARD_STYLE, Value: flex }
+            - { Name: ANSIM_CLINIC_VISION, Value: 'on' }
+            - { Name: ANSIM_KUSURI_OCR, Value: 'on' }
+            - { Name: ANSIM_CLINIC_CATALOG, Value: data/ansim/clinics.demo.json }
+            - { Name: ANSIM_KURINIKKU_URL, Value: 'http://127.0.0.1:8000' }
+            - { Name: ANSIM_KUSURI_URL, Value: 'http://127.0.0.1:8100' }
+            - { Name: ANSIM_MATCHING_URL, Value: 'http://127.0.0.1:8101' }
+          Secrets:
+            - { Name: ANSIM_KURINIKKU_TOKEN, ValueFrom: !Ref ClinicToken }
+          HealthCheck:
+            Command: [CMD, node, -e, "fetch('http://127.0.0.1:3120/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 30
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref ContainerLogs, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: photo }
+        - Name: clinic
+          Image: !Ref ClinicImage
+          Essential: true
+          Command: [uvicorn, 'kurinikku.api:app', --host, 127.0.0.1, --port, '8000', --no-access-log]
+          Environment:
+            - { Name: CLINIC_VLM, Value: gemini }
+            - { Name: GEMINI_MODEL, Value: gemini-3.5-flash-lite }
+            - { Name: CLINIC_ML_URL, Value: 'http://127.0.0.1:8101' }
+          Secrets:
+            - { Name: CLINIC_API_TOKEN, ValueFrom: !Ref ClinicToken }
+            - { Name: GEMINI_API_KEY, ValueFrom: !Ref ClinicGeminiSecret }
+          HealthCheck:
+            Command: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 30
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref ContainerLogs, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: photo }
+        - Name: drug
+          Image: !Ref DrugImage
+          Essential: true
+          Command: [uvicorn, 'app.main:app', --host, 127.0.0.1, --port, '8100', --no-access-log]
+          Environment:
+            - { Name: GEMINI_MODEL, Value: gemini-3.5-flash-lite }
+          Secrets:
+            - { Name: GEMINI_API_KEY, ValueFrom: !Ref DrugGeminiSecret }
+          HealthCheck:
+            Command: [CMD, python, -c, "import json; from urllib.request import urlopen; status=json.load(urlopen('http://127.0.0.1:8100/health', timeout=3)); assert status['kr_products']>1000"]
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 30
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref ContainerLogs, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: photo }
+        - Name: matching
+          Image: !Ref MatchingImage
+          Essential: true
+          Command: [uvicorn, 'examples.server:app', --host, 127.0.0.1, --port, '8101', --no-access-log]
+          HealthCheck:
+            Command: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8101), 3).close()"]
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 45
+          LogConfiguration:
+            LogDriver: awslogs
+            Options: { awslogs-group: !Ref ContainerLogs, awslogs-region: !Ref 'AWS::Region', awslogs-stream-prefix: photo }
+  Service:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: !Ref AWS::StackName
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref Task
+      DesiredCount: 1
+      LaunchType: FARGATE
+      PlatformVersion: LATEST
+      EnableExecuteCommand: true
+      DeploymentConfiguration:
+        MaximumPercent: 200
+        MinimumHealthyPercent: 100
+        DeploymentCircuitBreaker: { Enable: true, Rollback: true }
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: ENABLED
+          SecurityGroups: [!Ref Network]
+          Subnets: !Ref Subnets
+Outputs:
+  ClusterName:
+    Value: !Ref Cluster
+  ServiceName:
+    Value: !GetAtt Service.Name

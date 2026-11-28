@@ -1,0 +1,27 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Private image repositories for the Doredore photo service.
+Resources:
+  LineRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub '${AWS::StackName}/line'
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: false
+  ClinicRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub '${AWS::StackName}/clinic'
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: false
+  DrugRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub '${AWS::StackName}/drug'
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: false
+  MatchingRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Sub '${AWS::StackName}/matching'
+      ImageTagMutability: IMMUTABLE
+      EmptyOnDelete: false

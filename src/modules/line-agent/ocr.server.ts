@@ -14,8 +14,11 @@ let workerPromise: Promise<Worker> | null = null;
 async function getWorker(): Promise<Worker> {
   workerPromise ??= (async () => {
     const { createWorker } = await import("tesseract.js");
-    // Language data is downloaded once and cached outside the repository.
-    return createWorker(["kor", "jpn"], undefined, { cachePath: join(tmpdir(), "line-agent-ocr") });
+    const langPath = process.env.LINE_AGENT_OCR_LANG_PATH;
+    return createWorker(["kor", "jpn"], undefined, {
+      cachePath: join(tmpdir(), "line-agent-ocr"),
+      ...(langPath ? { langPath, gzip: false } : {}),
+    });
   })().catch((error) => {
     workerPromise = null;
     throw error;

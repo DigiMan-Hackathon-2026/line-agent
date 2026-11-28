@@ -33,6 +33,12 @@ clang -fmodules -framework Foundation -framework Vision scripts/ansim/vision-ocr
 - Kusuri에 일본어 번역이나 허가문서가 없으면 한국어 원문 또는 식약처 링크를 제공한다.
 - 확인용 이미지는 합성 샘플 또는 개인정보를 가린 샘플을 쓴다. 로컬 OCR은 사진과 읽은 글자를 메모리에서 처리한다. 팀 사진 인식은 아래 경로를 사용한다.
 
+### AWS 비공개 검증 환경
+
+[`deploy/aws`](../deploy/aws)의 CloudFormation 템플릿은 서울 리전에 비공개 ECR과 Fargate 태스크를 구성한다. 태스크에는 LINE 시뮬레이터, Kurin ikku, Kusuri, 매칭 모델이 함께 실행된다. 모델과 클리닉 데이터의 버전을 기록하고, 태스크 정의는 ECR 이미지 다이제스트를 사용한다. Gemini 키는 Secrets Manager에서 각 컨테이너에 주입한다.
+
+AWS 계정의 권한과 Session Manager 플러그인이 있는 기기에서 `sh deploy/aws/connect.sh <AWS프로필>`을 실행한다. 연결 중에는 `http://127.0.0.1:13161/dev/line-agent`를 열어 합성 사진으로 확인한다. 이 환경의 LINE 시뮬레이터는 응답을 기록하고, 외부 발신과 공개 LINE 웹훅은 사용하지 않는다.
+
 ## 현재 데이터
 
 클리닉 시연 카탈로그는 심평원에 공개된 1개 기관의 이름과 주소를 담고 있다. 카탈로그를 교체할 때 기관별 공식 URL과 확인한 날짜를 기록하고, 외국인환자 유치 등록은 같은 지점의 공식 출처를 별도로 확인한 경우에만 채운다.
