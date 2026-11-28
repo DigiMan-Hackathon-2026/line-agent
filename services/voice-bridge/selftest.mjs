@@ -5,6 +5,7 @@ import { spawn } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { acceptWebSocket } from "./ws-server.mjs";
 
@@ -12,6 +13,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ports = { app: 18911, live: 18912, bridge: 18913 };
 const chunk = Buffer.alloc(160, 0xff).toString("base64");
 const aiAudio = Buffer.alloc(4000, 0x7f).toString("base64");
+const clinicQuestion = "일본어 통역이 가능한가요? 다시 말씀을 원하시면 0번을 눌러 주세요.";
 const token = "token-abc";
 const katSecret = "whsec_selftest";
 let attemptId = "attempt0001";
@@ -62,7 +64,7 @@ live.on("upgrade", (request, socket, head) => {
       ws.send(JSON.stringify({ type: "session.output_audio.delta", delta: aiAudio }));
       ws.send(JSON.stringify({ type: "session.output_transcript.delta", delta: "안녕하세요, AI 비서입니다. " }));
       ws.send(JSON.stringify({ type: "session.input_transcript.delta", delta: "매장입니다." }));
-      ws.send(JSON.stringify({ type: "session.output_transcript.delta", delta: "감사합니다." }));
+      ws.send(JSON.stringify({ type: "session.output_transcript.delta", delta: attemptId === "attempt0002" ? clinicQuestion : "감사합니다." }));
     }
     if (event.type === "session.close") ws.send(JSON.stringify({ type: "session.closed" }));
   });
@@ -70,7 +72,7 @@ live.on("upgrade", (request, socket, head) => {
 await new Promise((resolve) => live.listen(ports.live, resolve));
 
 const bridge = spawn(process.execPath, [join(here, "bridge.mjs")], {
-  env: { ...process.env, OPENAI_API_KEY: "test-key", OPENAI_LIVE_URL: `ws://127.0.0.1:${ports.live}`, VOICE_BRIDGE_PORT: String(ports.bridge), VOICE_BRIDGE_APP_URL: `http://127.0.0.1:${ports.app}`, VOICE_BRIDGE_CLOSING_PAUSE_MS: "200", VOICE_BRIDGE_LIVE_INTERVAL_MS: "20", KAT_WEBHOOK_SECRET: katSecret },
+  env: { ...process.env, OPENAI_API_KEY: "test-key", OPENAI_LIVE_URL: `ws://127.0.0.1:${ports.live}`, VOICE_BRIDGE_PORT: String(ports.bridge), VOICE_BRIDGE_APP_URL: `http://127.0.0.1:${ports.app}`, VOICE_BRIDGE_CLOSING_PAUSE_MS: "200", VOICE_BRIDGE_LIVE_INTERVAL_MS: "20", VOICE_BRIDGE_KAT_REPEAT: "on", KAT_WEBHOOK_SECRET: katSecret },
   stdio: ["ignore", "pipe", "pipe"],
 });
 let output = "";
@@ -112,8 +114,23 @@ assert.equal(foreign, null, "a page from another origin cannot listen");
   });
   socket.send(JSON.stringify({ event: "connected", protocol: "Call", version: "1.0.0" }));
   socket.send(JSON.stringify({ event: "start", sequenceNumber: "1", streamSid: streamId, start: { streamId, callId, accountId: "KAT1", tracks: ["inbound"], mediaFormat: { encoding: "audio/x-mulaw", sampleRate: 8000, channels: 1 }, customParameters: { attemptId, token }, direction: "outbound" } }));
+  const press = (digit) => socket.send(JSON.stringify({ event: "dtmf", streamSid: streamId, dtmf: { digit, track: "inbound_track" } }));
+  press("0"); // Nothing to replay before the AI speaks.
   for (let i = 0; i < 5; i++) socket.send(JSON.stringify({ event: "media", sequenceNumber: String(i + 2), streamSid: streamId, media: { track: "inbound", chunk: String(i + 1), timestamp: String(i * 20), payload: chunk } }));
-  await checkCall(fromBridge, closed);
+  const audio = () => fromBridge.filter((message) => message.event === "media").map((message) => message.media.payload);
+  await waitFor(() => audio().length === 1, "original question");
+  await delay(550); // AI audio is 500 ms.
+  press("1");
+  await delay(50);
+  assert.deepEqual(audio(), [aiAudio], "only 0 replays");
+  press("0");
+  press("0");
+  await waitFor(() => audio().length === 2, "replayed question");
+  await delay(50);
+  assert.deepEqual(audio(), [aiAudio, aiAudio], "replays the original audio only once while it is playing");
+  assert.equal(seen.appends, 800, "keypad input does not go to the model as audio");
+  socket.send(JSON.stringify({ event: "stop" }));
+  await checkCall(fromBridge, closed, clinicQuestion);
   assert.equal(fromBridge.find((m) => m.event === "media")?.streamSid, undefined);
 }
 
@@ -145,22 +162,23 @@ async function openStream(url, headers) {
   return { fromBridge, closed, socket };
 }
 
-async function checkCall(fromBridge, closed) {
+async function checkCall(fromBridge, closed, question) {
   await waitFor(() => seen.result !== null, "result post", 8000);
   assert.equal(seen.instructionsAuth, `Bearer ${token}`);
   assert.equal(seen.resultAuth, `Bearer ${token}`);
-  assert.equal(seen.start.instructions, "테스트 지시문");
+  if (question) assert.match(seen.start.instructions, /다시 말씀을 원하시면 0번을 눌러 주세요/u);
+  else assert.equal(seen.start.instructions, "테스트 지시문");
   assert.deepEqual(seen.start.audio.format, { type: "audio/pcmu", rate: 8000 });
   assert.equal(fromBridge.find((m) => m.event === "media")?.media.payload, aiAudio);
   assert.deepEqual(seen.result.transcript, [
     { speaker: "shop", text: "네, 테스트 매장입니다." },
-    { speaker: "ai", text: "안녕하세요, AI 비서입니다. 감사합니다." },
+    { speaker: "ai", text: "안녕하세요, AI 비서입니다. " + (question ?? "감사합니다.") },
   ]);
   // The console got the transcript while the call was going, with the attempt token.
   assert.ok(seen.live.length >= 2, "live updates were sent");
   assert.ok(seen.live.every((update) => update.auth === `Bearer ${token}`));
   assert.ok(seen.live.some((update) => update.transcript.some((turn) => turn.speaker === "ai")), "a live update carried the AI's words");
-  await waitFor(() => closed.value, "stream closed after the closing line");
+  await waitFor(() => closed.value, "stream closed");
 }
 
 async function waitFor(check, label, timeoutMs = 5000) {
