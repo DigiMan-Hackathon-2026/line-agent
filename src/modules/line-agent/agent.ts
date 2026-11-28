@@ -537,7 +537,9 @@ export class DiningAgent {
 
   private candidateView(request: DiningRequest, now: string, intro?: string): LineMessage[] {
     const plans = this.plans(request, now).sort((a, b) => rankOf(request, a.candidateId) - rankOf(request, b.candidateId));
-    return m.candidatesMessages(request, plans, findRestaurant, { callingEnabled: this.deps.calls !== null, intro, now, origin: this.deps.origin });
+    // Offer the AI only when at least one candidate can be called (the number is allowed and calls are not switched off).
+    const callingEnabled = plans.some((plan) => this.callable(findRestaurant(plan.candidateId)));
+    return m.candidatesMessages(request, plans, findRestaurant, { callingEnabled, intro, now, origin: this.deps.origin });
   }
 
   private async answerPending(request: DiningRequest, text: string, ctx: Context, quietIfUnclear = false): Promise<boolean> {

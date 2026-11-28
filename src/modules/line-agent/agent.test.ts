@@ -187,6 +187,17 @@ describe("DiningAgent rules", () => {
     return line.messagesFor(user).at(-1)!.message;
   }
 
+  it("does not offer the AI when no candidate may be called (numbers blocked or calls switched off)", async () => {
+    agent = new DiningAgent({
+      store, line, travel: new FixedTravel(), calls, clock: () => clock, newId: () => `id-${String(++ids).padStart(6, "0")}`, keyOf: (raw) => `k:${raw}`,
+      origin: "https://example.test", phoneAllowed: () => false,
+    });
+    await agent.handleEvent(text(ALICE, "新村で2人、サムギョプサル。20時までに弘大のライブ会場に着きたい"));
+    const view = line.messagesFor(ALICE).at(-1)!.message;
+    expect(JSON.stringify(view)).toContain("サムギョプサル");
+    expect(buttons(view)["AIに任せる"]).toBeUndefined();
+  });
+
   it("asks one missing thing at a time (LINE-01)", async () => {
     await agent.handleEvent(text(ALICE, "サムギョプサルが食べたい"));
     expect(lastTexts(ALICE, 1)).toBe("今回、お食事は何名ですか？\n----\n이번 식사는 몇 명이세요?");
