@@ -71,6 +71,13 @@
       "when": 1795554868016,
       "tag": "0009_line_agent",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795891002972,
+      "tag": "0010_admin_call_targets",
+      "breakpoints": true
     }
   ]
 }

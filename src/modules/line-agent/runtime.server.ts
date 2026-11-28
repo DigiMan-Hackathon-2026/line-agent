@@ -17,6 +17,9 @@ import { fetchLineImage, readImageText } from "./ocr.server";
 import { MemoryAgentStore, type AgentStore } from "./store";
 import { KatCloudCallPlacer, SimulatedCallPlacer, TwilioCallPlacer, type CallFinished, type CallPlacer } from "./telephony";
 import { RoutedTravelProvider } from "./travel";
+import { PhoneBook, resolvePhone } from "../admin/call-targets/phone-book";
+import { PostgresCallTargetStore } from "../admin/call-targets/postgres-store";
+import { MemoryCallTargetStore, type CallTargetStore } from "../admin/call-targets/store";
 
 export const SIMULATOR_PREFIX = "sim-";
 
@@ -39,6 +42,10 @@ export type LineAgentRuntime = {
   /** Routes a call result to the agent that owns the conversation. */
   finishCall(result: CallFinished): Promise<void>;
   attemptToken(attemptId: string): string;
+  /** Numbers operators manage in /admin/phones (same database as the store). */
+  callTargets: CallTargetStore;
+  /** In-memory view of callTargets that the caller reads; refresh after a write. */
+  phoneBook: PhoneBook;
 };
 
 const globalKey = Symbol.for("line-korea-agent.runtime");
@@ -69,8 +76,15 @@ function createRuntime(): LineAgentRuntime {
   }
   const travel = new RoutedTravelProvider(null);
   // Rehearsals call the same shops as the real demo when an allowlist is set.
+  const callTargets: CallTargetStore = config.store === "postgres" ? new PostgresCallTargetStore(getRuntimeDatabasePool(), { pool: true }) : new MemoryCallTargetStore();
+  const phoneBook = new PhoneBook(callTargets, () => log("admin.phone_book_load_failed", {}));
+  phoneBook.start();
   const hasAllowlist = Object.keys(config.phoneAllowlist).length > 0;
-  const phoneAllowed = (ref: string) => (config.calls === "simulator" && !hasAllowlist ? ref.startsWith("demo-") : ref in config.phoneAllowlist);
+  // The admin list decides for refs it knows; otherwise the env allowlist (and demo- refs in bare rehearsals) apply as before.
+  const phoneAllowed = (ref: string) => {
+    if (phoneBook.lookup(ref)) return resolvePhone(phoneBook, config.phoneAllowlist, ref) !== null;
+    return config.calls === "simulator" && !hasAllowlist ? ref.startsWith("demo-") : ref in config.phoneAllowlist;
+  };
 
   const board = new CallBoard();
   const finishCall = async (result: CallFinished) => {
@@ -101,7 +115,7 @@ function createRuntime(): LineAgentRuntime {
   const carrier = (): CallPlacer | null => {
     if (config.calls === "simulator") return new SimulatedCallPlacer(finishCall, config.simulatedCallDelayMs, config.simulatedScripts, (attemptId, turns) => board.live(attemptId, turns));
     const statusUrl = (attemptId: string) => `${config.origin}/api/v1/integrations/voice/attempts/${attemptId}/status?t=${attemptToken(attemptId)}`;
-    const phoneFor = (ref: string) => config.phoneAllowlist[ref] ?? null;
+    const phoneFor = (ref: string) => resolvePhone(phoneBook, config.phoneAllowlist, ref);
     if (config.calls === "twilio" && config.twilio && config.bridge) {
       return new TwilioCallPlacer({ ...config.twilio, bridgeHost: config.bridge.host }, phoneFor, attemptToken, statusUrl);
     }
@@ -158,7 +172,7 @@ function createRuntime(): LineAgentRuntime {
     },
   });
   const runtime: LineAgentRuntime = {
-    config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, attemptToken,
+    config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, attemptToken, callTargets, phoneBook,
     lineEvents: new AnsimAgent({ ...ansimOptions(realLine, loadLineImage), flexCards: process.env.ANSIM_CARD_STYLE === "flex", report }),
     simulatorEvents: process.env.ANSIM_SIMULATOR === "photos"
       ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : simulator,
