@@ -5,6 +5,7 @@ import { MemoryAgentStore } from "../line-agent/store";
 import { kusuriLookup } from "./adapters.server";
 import { AnsimAgent, type DrugLookup, type MatchingLookup } from "./agent";
 import { chikumyeonLookup, kurinikkuLookup } from "./matching.server";
+import menu from "./menu.json";
 import type { Event } from "./telemetry";
 
 vi.mock("server-only", () => ({}));
@@ -45,6 +46,10 @@ function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(
 
 function textEvent(id: string, text: string): LineEvent {
   return { ...image(id), type: "message", message: { type: "text", id, text } };
+}
+
+function selectPhoto(agent: AnsimAgent, kind: "clinic" | "drug", id: string) {
+  return agent.handleEvent(textEvent(id, menu[kind].text));
 }
 
 describe("찍으면 안심 LINE flow", () => {
@@ -104,7 +109,8 @@ describe("찍으면 안심 LINE flow", () => {
     expect(output()).toContain("지점을 확인하지 못했어요");
     expect(output()).not.toContain("심평원 자료에서 확인");
     await agent.handleEvent(image("unclear"));
-    expect(readImage).toHaveBeenCalledTimes(1);
+    expect(readImage).not.toHaveBeenCalled();
+    expect(output()).toContain("어떤 사진인가요?");
     expect(clinicPhoto).toHaveBeenCalledTimes(1);
   });
 
@@ -244,7 +250,9 @@ describe("찍으면 안심 LINE flow", () => {
 
   it("reads medicine names after a clinic photo and reserves the official card for a text lookup", async () => {
     const { agent, match, info, output } = setup();
+    await selectPhoto(agent, "clinic", "clinic-mode");
     await agent.handleEvent(image("clinic"));
+    await selectPhoto(agent, "drug", "drug-mode");
     await agent.handleEvent(image("medicine"));
     expect(output()).toContain("접수처에 보여줄 질문");
     expect(output()).toContain("사진에서 읽은 약 이름");
@@ -259,8 +267,10 @@ describe("찍으면 안심 LINE flow", () => {
   it("shows names without a strength and ignores group photos and duplicate webhook events", async () => {
     const { agent, readImage, info, output } = setup();
     await agent.handleEvent(image("clinic", true));
+    await selectPhoto(agent, "clinic", "clinic-mode");
     await agent.handleEvent(image("unclear"));
     await agent.handleEvent(image("unclear"));
+    await selectPhoto(agent, "drug", "drug-mode");
     await agent.handleEvent(image("ambiguous"));
     expect(readImage.mock.calls.map(([id]) => id)).toEqual(["unclear", "ambiguous"]);
     expect(output()).not.toContain("심평원 자료에서 확인");
@@ -270,24 +280,69 @@ describe("찍으면 안심 LINE flow", () => {
     expect(info).not.toHaveBeenCalled();
   });
 
-  it("keeps product names on separate OCR rows and omits dosage descriptions from directly attached photos", async () => {
+  it("asks for the type without fetching the attachment or starting a reader", async () => {
+    const loadImage = vi.fn(async () => Buffer.from("image"));
     const drugPhoto = vi.fn(async () => [{ name: "타이레놀정" }]);
-    const { agent, line, readImage } = setup(null, null, { flexCards: true, drugPhoto });
+    const clinicPhoto = vi.fn(async () => ({ candidates: [clinic], confirmed: clinic }));
+    const { agent, line, readImage, events } = setup(null, null, { loadImage, clinicPhoto, drugPhoto });
+    await agent.handleEvent(image("direct-photo"));
+    expect(loadImage).not.toHaveBeenCalled();
+    expect(clinicPhoto).not.toHaveBeenCalled();
+    expect(drugPhoto).not.toHaveBeenCalled();
+    expect(readImage).not.toHaveBeenCalled();
+    expect(line.sent).toHaveLength(1);
+    expect(line.sent[0].message).toMatchObject({
+      type: "text", text: expect.stringContaining("사진을 다시 보내 주세요"),
+      quickReply: { items: [
+        { action: { type: "message", text: menu.clinic.text } },
+        { action: { type: "message", text: menu.drug.text } },
+      ] },
+    });
+    expect(events.map(({ stage }) => stage)).toEqual(["received", "deduplication", "reply", "total"]);
+  });
+
+  it("waits for the external processing notice before accepting an image for the selected mode", async () => {
+    const bytes = Buffer.from("image");
+    const loadImage = vi.fn(async () => bytes);
+    const drugPhoto = vi.fn(async () => [{ name: "타이레놀정" }]);
+    const { agent, line, readImage } = setup(null, null, { loadImage, drugPhoto });
+    const notice = Promise.withResolvers<void>();
+    const sending = Promise.withResolvers<void>();
+    vi.spyOn(line, "reply").mockImplementationOnce(async () => {
+      sending.resolve();
+      await notice.promise;
+    });
+    const pending = selectPhoto(agent, "drug", "early-choice");
+    await sending.promise;
+    await agent.handleEvent(image("early-photo"));
+    expect(loadImage).not.toHaveBeenCalled();
+    expect(drugPhoto).not.toHaveBeenCalled();
+    notice.resolve();
+    await pending;
+    await agent.handleEvent(image("consented-photo"));
+    expect(loadImage).toHaveBeenCalledExactlyOnceWith("consented-photo", expect.anything());
+    expect(drugPhoto).toHaveBeenCalledExactlyOnceWith(bytes);
+    expect(readImage).not.toHaveBeenCalled();
+  });
+
+  it("keeps product names on separate OCR rows and omits dosage descriptions when the selected reader fails", async () => {
+    const bytes = Buffer.from("image");
+    const drugPhoto = vi.fn(async () => []);
+    const { agent, line, readImage } = setup(null, null, { flexCards: true, loadImage: async () => bytes, drugPhoto });
     readImage.mockResolvedValueOnce([
       "약품명", "펠루비에스정", "[비스테", "밝은 노란색 원형 필름코팅 열을 내려", "정",
       "레마이드정 100mg", "흰색 원형 필름코팅정", "코대원정", "흰색원형정제",
       "엘도테인정", "흰색 타원형 필름코팅정", "일동아목시실린수화",
     ].join("\n"));
-    await agent.handleEvent(image("direct-drug-photo"));
-    expect(drugPhoto).not.toHaveBeenCalled();
-    expect(line.sent).toHaveLength(2);
-    const drugCard = JSON.stringify(line.sent[0].message);
+    await selectPhoto(agent, "drug", "fallback-drug-mode");
+    await agent.handleEvent(image("fallback-drug-photo"));
+    expect(drugPhoto).toHaveBeenCalledExactlyOnceWith(bytes);
+    expect(readImage).toHaveBeenCalledExactlyOnceWith("fallback-drug-photo", expect.anything(), bytes);
+    expect(line.sent).toHaveLength(3);
+    const drugCard = JSON.stringify(line.sent[1].message);
     for (const name of ["펠루비에스정", "레마이드정", "코대원정", "엘도테인정"]) expect(drugCard).toContain(`・${name}`);
     expect(drugCard).not.toMatch(/필름코팅정|원형정|일동아목시실린수화/);
-    expect(drugCard).toContain("빠진 약 이름이 있으면");
-    expect(line.sent[1].message).toMatchObject({ type: "flex", quickReply: {
-      items: [{ type: "action", action: { type: "message", text: "薬の箱の写真を確認 · 약 포장 사진 확인" } }],
-    } });
+    expect(line.sent[2].message).toMatchObject({ type: "flex", altText: expect.stringContaining("식품의약품안전처") });
   });
 
   it("keeps an explicit drug photo mode when an unrelated message arrives first", async () => {
@@ -344,12 +399,14 @@ describe("찍으면 안심 LINE flow", () => {
     expect(match.mock.calls).toEqual([[["타이레놀정 500mg"]], [["타이레놀정500밀리그람"]]]);
     expect(info).toHaveBeenCalledTimes(2);
     expect(output()).toContain("의약품 공식 정보");
-    expect(output()).toContain("클리닉 광고나 약 포장 사진을 보내 주세요");
+    expect(output()).toContain("클리닉 광고인지 약 포장인지 선택한 뒤 사진을 보내 주세요");
   });
 
   it("requires the full clinic building number", async () => {
     const { agent, output } = setup();
+    await selectPhoto(agent, "clinic", "wrong-address-mode");
     await agent.handleEvent(image("wrong-address"));
+    await selectPhoto(agent, "clinic", "sub-address-mode");
     await agent.handleEvent(image("sub-address"));
     expect(output()).not.toContain("심평원 자료에서 확인");
     expect(output().match(/지점을 확인하지 못했어요/g)).toHaveLength(2);
@@ -372,9 +429,11 @@ describe("찍으면 안심 LINE flow", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { agent, readImage, output } = setup(chikumyeonLookup("http://127.0.0.1:8101"));
     readImage.mockResolvedValueOnce("別の医院").mockResolvedValueOnce("別の医院 서울 다른로 13");
+    await selectPhoto(agent, "clinic", "model-unclear-mode");
     await agent.handleEvent(image("model-unclear"));
     expect(output()).toContain("지점을 확인하지 못했어요");
     expect(output()).not.toContain("심평원 자료에서 확인");
+    await selectPhoto(agent, "clinic", "model-address-mode");
     await agent.handleEvent(image("model-address"));
     expect(output()).toContain("심평원 자료에서 확인");
     expect(output()).toContain("ykiho=ABC123");
@@ -399,6 +458,7 @@ describe("찍으면 안심 LINE flow", () => {
   it("keeps the catalog recovery when the model service fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Unavailable")));
     const { agent, output } = setup(chikumyeonLookup("http://127.0.0.1:8101"));
+    await selectPhoto(agent, "clinic", "catalog-mode");
     await agent.handleEvent(image("unclear"));
     expect(output()).toContain("지점을 확인하지 못했어요");
     expect(output()).toContain(clinic.name);
@@ -412,9 +472,11 @@ describe("찍으면 안심 LINE flow", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { agent, readImage, output } = setup(null, kurinikkuLookup("http://127.0.0.1:8000", "fixture"));
     readImage.mockResolvedValueOnce("別の医院").mockResolvedValueOnce("別の医院 서울 다른로 13");
+    await selectPhoto(agent, "clinic", "kurinikku-retry-mode");
     await agent.handleEvent(image("kurinikku-retry"));
     expect(output()).toContain("지점을 확인하지 못했어요");
     expect(output()).not.toContain("ykiho=");
+    await selectPhoto(agent, "clinic", "kurinikku-confirmed-mode");
     await agent.handleEvent(image("kurinikku-confirmed"));
     expect(output()).toContain("ykiho=KURI123");
     expect(output()).toContain("2026-09-01");
@@ -428,6 +490,7 @@ describe("찍으면 안심 LINE flow", () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("Unexpected upstream call"));
     vi.stubGlobal("fetch", fetchMock);
     const { agent, output } = setup(chikumyeonLookup("http://127.0.0.1:8101"), kurinikkuLookup("http://127.0.0.1:8000"));
+    await selectPhoto(agent, "clinic", "exact-address-mode");
     await agent.handleEvent(image("clinic"));
     expect(fetchMock).not.toHaveBeenCalled();
     expect(output()).toContain("심평원 자료에서 확인");
@@ -440,6 +503,7 @@ describe("찍으면 안심 LINE flow", () => {
     vi.stubGlobal("fetch", fetchMock);
     const { agent, readImage, output, events } = setup(chikumyeonLookup("http://127.0.0.1:8101"), kurinikkuLookup("http://127.0.0.1:8000"));
     readImage.mockResolvedValueOnce("別の医院");
+    await selectPhoto(agent, "clinic", "fallback-mode");
     await agent.handleEvent(image("fallback"));
     expect(output()).toContain("지점을 확인하지 못했어요");
     expect(output()).not.toContain("심평원 자료에서 확인");
