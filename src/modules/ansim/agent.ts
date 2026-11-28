@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { LineGateway } from "../line-agent/line/client";
 import type { FlexButton, LineAction, LineEvent, LineMessage } from "../line-agent/line/types";
 import type { AgentStore } from "../line-agent/store";
-import { ansimCard, cardColors, DRUG_DETAIL_LABEL, DRUG_INFO_LABEL, MFDS_SEARCH } from "./cards";
+import { ansimCard, cardColors, DRUG_DETAIL_LABEL, DRUG_INFO_LABEL } from "./cards";
 import { formatDrugInfo, officialDrugUrl, type DrugCandidate, type DrugInfo } from "./drug-info";
 import branding from "./branding.json";
 import menu from "./menu.json";
@@ -71,7 +71,6 @@ const photoNotice = {
 };
 const retry = "名前・支店名、または薬の名前が見える写真をもう一度送ってください。\n이름과 지점명 또는 약 이름이 보이는 사진을 다시 보내 주세요.";
 const drugPhotoRetry = "薬の名前を読み取れませんでした。\n名前がはっきり見える写真を送ってください。\n약 이름을 읽지 못했어요.\n이름이 잘 보이도록 다시 찍어 주세요.";
-const drugPhotoSource = "公式サイトで製品名を検索すると、成分や承認情報が確認できます。\n\n공식 사이트 ‘의약품안전나라’에서 제품명으로 검색하면 성분과 허가 정보를 확인할 수 있어요.";
 const expiredChoices = "この項目は確認済みか、選択期限が切れています。\n이 항목은 이미 확인했거나 선택 시간이 지났어요.";
 const retakeMismatch = "選んだ薬を確認できませんでした。\nその箱だけを撮ってください。\n선택한 약을 확인하지 못했어요.\n그 약 상자만 다시 찍어 주세요.";
 const retakePhoto: LineMessage["quickReply"] = {
@@ -150,9 +149,6 @@ function drugChoices(reading: DrugPhotoReading, name: string, status: PhotoDrugL
   return { id: randomUUID(), name, status, products: [...new Map(related.map((product) => [product.item_seq, product])).values()].slice(0, 3) };
 }
 
-const mfdsSearchButton: FlexButton = { type: "button", height: "sm", style: "link", color: cardColors.forest,
-  action: { type: "uri", label: "食薬処 · 식약처 공식 검색", uri: MFDS_SEARCH } };
-
 function drugChoiceCard(choice: DrugChoices) {
   const labels = choice.products.map(({ name }) => name.replace(/\s*\([^()]*\)\s*$/u, ""));
   const numbered = labels.some((label) => Array.from(label).length > 40) || new Set(labels).size < labels.length;
@@ -169,7 +165,7 @@ function drugChoiceCard(choice: DrugChoices) {
     title: choice.status === "partial" ? "名前の一部のみ読み取り · 이름 일부만 읽음" : "薬の規格を確認 · 약품 함량 확인",
     list: [`・${choice.name}`, ...(numbered ? labels.map((label, index) => `${index + 1}. ${label} (${choice.products[index].item_seq})`) : [])],
     detail: "箱の名前と含有量が同じ候補を選んでください。\n포장에 적힌 이름과 함량이 같은 후보를 골라 주세요.",
-    actions: [...actions, mfdsSearchButton],
+    actions,
   });
 }
 
@@ -195,10 +191,7 @@ function drugPhotoAnswer(readings: DrugPhotoReading[]): Answer {
     .map(({ name, status }) => `・${name}${suffix[status]}`);
   const compare = "パッケージに書かれた名前と見比べてください。\n포장에 적힌 이름과 비교해 주세요.";
   return {
-    messages: [
-      message(`写真から読み取った薬の名前 · 사진에서 읽은 약 이름\n\n${list.join("\n")}\n\n${compare}`),
-      message(`食品医薬品安全処 · 식품의약품안전처\n\n${drugPhotoSource}\n\n${MFDS_SEARCH}`),
-    ],
+    messages: [message(`写真から読み取った薬の名前 · 사진에서 읽은 약 이름\n\n${list.join("\n")}\n\n${compare}\n\n${drugRetry}`)],
     outcome: "ok",
   };
 }
@@ -228,8 +221,6 @@ function drugPhotoResultCard(rows: { name: string; choice: DrugChoices }[]) {
         },
       };
     }),
-    detail: drugPhotoSource,
-    actions: [mfdsSearchButton],
   });
 }
 

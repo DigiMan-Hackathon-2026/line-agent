@@ -122,7 +122,7 @@ describe("찍으면 안심 LINE flow", () => {
     const [review] = candidateActions(summary);
     await agent.handleEvent(chooseDrug("review", review.data));
     const card = line.sent.at(-1)!.message;
-    expect(JSON.stringify(card)).toContain("https://nedrug.mfds.go.kr/searchDrug");
+    expect(JSON.stringify(card)).not.toContain("/searchDrug");
     const [first, second] = candidateActions(card);
     expect([first.label, second.label]).toEqual(["타이레놀정500밀리그람", alternative.name]);
     expect(info).not.toHaveBeenCalled();
@@ -232,7 +232,7 @@ describe("찍으면 안심 LINE flow", () => {
     expect(line.sent.at(-1)!.message).toMatchObject({ type: "text", text: expect.stringContaining("선택 시간이 지났어요") });
   });
 
-  it("lists all unverified products in one card with official search and retake actions", async () => {
+  it("lists all unverified products in one card with retake actions", async () => {
     const { agent, line, match, info } = setup(null, null, {
       flexCards: true, loadImage: async () => Buffer.from("image"),
       drugPhoto: async () => [
@@ -249,7 +249,7 @@ describe("찍으면 안심 LINE flow", () => {
     const card = JSON.stringify(reply[0]);
     expect(card).toMatch(/타이레놀정.*가스모틴정.*테스트약소.*이름 일부만 읽음/u);
     expect(card).not.toMatch(/테스트약소아용시럽|테스트약소프트캡슐|500mg|5mg/u);
-    expect(card.match(/https:\/\/nedrug\.mfds\.go\.kr\/searchDrug/gu)).toHaveLength(1);
+    expect(card).not.toContain("/searchDrug");
     expect(reply.flatMap(candidateActions).every(({ data }) => data.endsWith(":retake"))).toBe(true);
     expect(match).not.toHaveBeenCalled();
     expect(info).not.toHaveBeenCalled();
@@ -408,7 +408,7 @@ describe("찍으면 안심 LINE flow", () => {
       });
     }
     await agent.handleEvent(image("second-retake"));
-    expect(line.sent.at(-2)?.message).toMatchObject({ type: "text", text: expect.stringContaining("테스트약정") });
+    expect(line.sent.at(-1)?.message).toMatchObject({ type: "text", text: expect.stringContaining("테스트약정") });
     expect(drugPhoto.mock.calls).toEqual([[initial], [retry], [retry]]);
     expect(readImage).toHaveBeenCalledTimes(2);
     await agent.handleEvent(image("after-success"));
@@ -436,7 +436,7 @@ describe("찍으면 안심 LINE flow", () => {
     expect(clinicPhoto).toHaveBeenCalledTimes(1);
   });
 
-  it.each([[4, false], [10, true]])("shows all %i readable drug names and a separate source message", async (count, hasReadings) => {
+  it.each([[4, false], [10, true]])("shows all %i readable drug names with manual lookup instructions", async (count, hasReadings) => {
     const readings = Array.from({ length: count }, (_, index) => ({
       name: `테스트약${index}정`, strength: null,
     }));
@@ -452,16 +452,15 @@ describe("찍으면 안심 LINE flow", () => {
     const before = line.sent.length;
     await agent.handleEvent(image("many-products"));
     const reply = line.sent.slice(before).map(({ message }) => message);
-    expect(reply).toHaveLength(2);
+    expect(reply).toHaveLength(1);
     expect(reply[0].type).toBe("text");
     if (reply[0].type === "text") {
       for (const { name } of readings) expect(reply[0].text).toContain(name);
       expect(reply[0].text.length).toBeLessThanOrEqual(5000);
+      expect(reply[0].text).toContain("!薬 名前 規格");
+      expect(reply[0].text).toContain("!약 이름 함량");
+      expect(reply[0].text).not.toContain("/searchDrug");
     }
-    expect(reply[1]).toMatchObject({
-      type: "text",
-      text: expect.stringMatching(/식품의약품안전처[\s\S]*https:\/\/nedrug\.mfds\.go\.kr\/searchDrug/u),
-    });
     expect(info).not.toHaveBeenCalled();
     expect(readImage).not.toHaveBeenCalled();
   });
@@ -621,7 +620,7 @@ describe("찍으면 안심 LINE flow", () => {
     const drugCard = JSON.stringify(line.sent[1]?.message);
     for (const name of ["펠루비에스정", "레마이드정", "코대원정", "엘도테인정"]) expect(drugCard).toContain(`"text":"${name}"`);
     expect(drugCard).not.toMatch(/필름코팅정|원형정|일동아목시실린수화/);
-    expect(drugCard).toContain("https://nedrug.mfds.go.kr/searchDrug");
+    expect(drugCard).not.toContain("/searchDrug");
   });
 
   it("keeps an explicit drug photo mode when an unrelated message arrives first", async () => {

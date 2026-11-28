@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { kusuriLookup } from "../../modules/ansim/adapters.server";
-import { cardColors, DRUG_DETAIL_TITLE, DRUG_INFO_LABEL, MFDS_SEARCH } from "../../modules/ansim/cards";
+import { cardColors, DRUG_DETAIL_TITLE, DRUG_INFO_LABEL } from "../../modules/ansim/cards";
 import { drugDetailLiffId, formatDrugInfo, officialDrugUrl } from "../../modules/ansim/drug-info";
 import { DrugDetailControls } from "./detail-controls";
 
@@ -43,13 +43,13 @@ async function DrugDetail({ searchParams }: { searchParams: DetailParams }) {
           {"薬の情報を読み込めませんでした。\n약품 정보를 불러오지 못했어요."}
         </p>
       )}
-      <div className="px-4 pb-4">
-        <a href={item ? officialDrugUrl(item) : MFDS_SEARCH} target="_blank" rel="noopener noreferrer"
+      {item && <div className="px-4 pb-4">
+        <a href={officialDrugUrl(item)} target="_blank" rel="noopener noreferrer"
           className="flex min-h-11 items-center justify-center rounded-lg px-3 text-center text-sm font-bold"
           style={{ backgroundColor: cardColors.forest, color: cardColors.paper }}>
-          {item ? "承認情報 · 식약처 자료" : "公式検索 · 식약처 공식 검색"}
+          承認情報 · 식약처 자료
         </a>
-      </div>
+      </div>}
     </main>
   );
 }

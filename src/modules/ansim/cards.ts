@@ -1,6 +1,5 @@
 import type { FlexBox, FlexBubble, FlexButton, FlexComponent, FlexText, LineMessage } from "../line-agent/line/types";
 
-export const MFDS_SEARCH = "https://nedrug.mfds.go.kr/searchDrug";
 export const DRUG_INFO_LABEL = "医薬品の公式情報 · 의약품 공식 정보";
 export const DRUG_DETAIL_LABEL = "詳しい情報を見る · 자세한 정보 보기";
 export const DRUG_DETAIL_TITLE = "薬の詳細 · 약품 상세";
