@@ -4,7 +4,9 @@ import { createHmac, randomUUID } from "node:crypto";
 import { DiningAgent } from "./agent";
 import { AnsimAgent } from "../ansim/agent";
 import { CLINIC_CALL_PREFIX, ClinicCalls, clinicCallProxy } from "../ansim/clinic-calls";
-import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup } from "../ansim/matching.server";
+import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup, kurinikkuSelect } from "../ansim/matching.server";
+import { MemoryUserStateStore, PostgresUserStateStore, type UserStateStore } from "../ansim/user-state";
+import { ReplyFallbackGateway } from "./line/reply-fallback";
 import { ansimImageReader } from "../ansim/ocr.server";
 import { ansimReporter } from "../ansim/telemetry.server";
 import type { Trace } from "../ansim/telemetry";
@@ -68,6 +70,20 @@ const globalKey = Symbol.for("line-korea-agent.runtime");
 
 function log(event: string, data: Record<string, string | number | boolean | null>): void {
   console.info(JSON.stringify({ at: new Date().toISOString(), event, ...data }));
+}
+
+/** Lets the reply gateway trace each event's reply token back to its chat while the event is handled. */
+function withReplyFallback(replies: ReplyFallbackGateway, agent: Pick<DiningAgent, "handleEvent">): Pick<DiningAgent, "handleEvent"> {
+  return {
+    async handleEvent(event) {
+      replies.remember(event);
+      try {
+        await agent.handleEvent(event);
+      } finally {
+        replies.forget(event);
+      }
+    },
+  };
 }
 
 export function getLineAgentRuntime(): LineAgentRuntime {
@@ -261,8 +277,19 @@ function createRuntime(): LineAgentRuntime {
     simulatorImages.delete(id);
     return image ?? null;
   };
+  // Per-user photo state is shared through the database when there is one, so any
+  // worker reading the event queue can continue a user's conversation.
+  const userStateDb = store instanceof PostgresAgentStore ? getRuntimeDatabasePool() : null;
+  const userState: UserStateStore = userStateDb ? new PostgresUserStateStore(userStateDb, config.keySecret) : new MemoryUserStateStore();
+  if (userState instanceof PostgresUserStateStore) {
+    const purgeState = () => void userState.purgeExpired(Date.now()).catch(() => log("ansim.user_state_purge_failed", {}));
+    setInterval(purgeState, 60 * 60 * 1000).unref();
+  }
+  const clinicSelect = kurinikkuSelect(process.env.ANSIM_KURINIKKU_URL, process.env.ANSIM_KURINIKKU_TOKEN);
+  // Real LINE replies fall back to a push when the token is too old or refused.
+  const lineReplies = new ReplyFallbackGateway(realLine, Date.now, (reason) => log("line.reply_pushed", { reason }));
   const ansimOptions = (line: LineGateway, loadImage: (id: string, trace: Trace) => Promise<Buffer | null>) => ({
-    line, store, clock, clinics, drugs, clinicLookup, matching, clinicPhoto, drugPhoto, loadImage,
+    line, store, clock, clinics, drugs, clinicLookup, matching, clinicPhoto, drugPhoto, loadImage, clinicSelect,
     async readImage(id: string, trace: Trace, loaded?: Buffer) {
       const image = loaded ?? await loadImage(id, trace);
       return image ? trace.step("ocr", () => readPrivateImage(image), (result) => result ? "ok" : "empty") : null;
@@ -272,10 +299,10 @@ function createRuntime(): LineAgentRuntime {
     ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : null;
   const runtime: LineAgentRuntime = {
     config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, clinicCalls, clinicCallToken, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
-    lineEvents: new AnsimAgent({
-      ...ansimOptions(realLine, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
-      drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report,
-    }),
+    lineEvents: withReplyFallback(lineReplies, new AnsimAgent({
+      ...ansimOptions(lineReplies, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
+      drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report, state: userState,
+    })),
     simulatorEvents: photoSimulator ?? simulator,
     simulatorWelcome: photoSimulator?.welcomeMessage(),
   };

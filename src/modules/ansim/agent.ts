@@ -437,7 +437,8 @@ export class AnsimAgent {
   }
 
   private saveOffer(user: string, offer: ClinicOffer): Promise<void> {
-    const stored: StoredOffer = { ...offer, candidates: offer.candidates.map(({ select: _select, ...candidate }) => candidate) };
+    // Functions do not serialize; JSON drops each candidate's select and keeps its selection.
+    const stored: StoredOffer = JSON.parse(JSON.stringify(offer));
     return this.state.set("clinic_offer", user, stored, Math.max(offer.expires, Date.now()) + STATE_GRACE_MS);
   }
 

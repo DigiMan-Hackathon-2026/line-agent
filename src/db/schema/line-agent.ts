@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 
 // LINE dining agent state (docs/LINE_AGENT_BUILD_PLAN.md: one request row with
 // a jsonb body + revision; attempts and webhook events get their own rows so
@@ -69,4 +69,24 @@ export const lineAgentAliases = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
   (table) => [check("line_agent_aliases_alias_ck", sql`char_length(${table.alias}) between 1 and 20`)],
+);
+
+// Ansim (찍으면 안심) per-user conversation state shared by queue workers: the
+// photo the user is about to send and the choices on screen. LINE user ids are
+// stored only as a keyed hash; rows expire and are purged hourly.
+export const ansimUserState = pgTable(
+  "ansim_user_state",
+  {
+    userKey: text("user_key").notNull(),
+    kind: text("kind").notNull(),
+    value: jsonb("value").$type<Record<string, unknown>>().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userKey, table.kind] }),
+    check("ansim_user_state_kind_ck", sql`${table.kind} in ('photo', 'clinic_offer')`),
+    check("ansim_user_state_key_ck", sql`${table.userKey} ~ '^[A-Za-z0-9_-]{43}$'`),
+    index("ansim_user_state_expires_idx").on(table.expiresAt),
+  ],
 );

@@ -8,6 +8,7 @@ import { drugDetailLiffId } from "./drug-info";
 import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup, kurinikkuSelect } from "./matching.server";
 import menu from "./menu.json";
 import type { Event } from "./telemetry";
+import { MemoryUserStateStore } from "./user-state";
 
 vi.mock("server-only", () => ({}));
 afterEach(() => vi.unstubAllGlobals());
@@ -803,5 +804,45 @@ describe("찍으면 안심 LINE flow", () => {
     ]);
     for (const event of events) expect(Object.keys(event).sort()).toEqual(["at", "id", "ms", "outcome", "stage"]);
     expect(JSON.stringify(events)).not.toMatch(/Secret upstream text|타이레놀|홍길동|medicine/);
+  });
+});
+
+describe("찍으면 안심 across queue workers", () => {
+  function worker(line: RecordingLineGateway, store: MemoryAgentStore, state: MemoryUserStateStore) {
+    const match = vi.fn<DrugLookup["match"]>(async ([input]) => [{ ...item, input, status: "found", matched_by: "product_name" }]);
+    const readImage = vi.fn(async () => "타이레놀 정 500밀리그램 아세트아미노펜");
+    const info = vi.fn<DrugLookup["info"]>(async () => ({
+      status: "ok", product: item, ingredients: [{ ko: "아세트아미노펜", ja: "アセトアミノフェン" }],
+      source: { efficacy: ["공식 원문"], cautions: [] },
+    }));
+    const agent = new AnsimAgent({
+      line, store, clock: () => "2026-11-28T00:00:00Z", state,
+      readImage, clinics: async () => [clinic], drugs: { match, info },
+    });
+    return { agent, readImage };
+  }
+
+  it("continues a user's drug photo on another worker when they share the state store", async () => {
+    const line = new RecordingLineGateway();
+    const store = new MemoryAgentStore();
+    const shared = new MemoryUserStateStore();
+    const a = worker(line, store, shared);
+    const b = worker(line, store, shared);
+    await selectPhoto(a.agent, "drug", "choose-on-a");
+    await b.agent.handleEvent(image("photo-on-b"));
+    // Worker B knows the user chose a drug photo on A, so it reads the photo.
+    expect(b.readImage).toHaveBeenCalledOnce();
+    expect(JSON.stringify(line.sent.at(-1)?.message)).not.toContain("どちらの写真ですか");
+  });
+
+  it("would ask again which photo it is if each worker kept its own memory", async () => {
+    const line = new RecordingLineGateway();
+    const store = new MemoryAgentStore();
+    const a = worker(line, store, new MemoryUserStateStore());
+    const b = worker(line, store, new MemoryUserStateStore());
+    await selectPhoto(a.agent, "drug", "choose-on-a");
+    await b.agent.handleEvent(image("photo-on-b"));
+    expect(b.readImage).not.toHaveBeenCalled();
+    expect(JSON.stringify(line.sent.at(-1)?.message)).toContain("どちらの写真ですか");
   });
 });
