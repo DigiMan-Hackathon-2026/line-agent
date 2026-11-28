@@ -28,7 +28,7 @@ locals {
       Action    = "sts:AssumeRole"
     }]
   })
-  production_secret_names = ["production_database", "production_line", "production_carrier", "production_voice", "production_monitor_token"]
+  production_secret_names = ["production_database", "production_line", "production_carrier", "production_voice", "production_monitor_token", "production_admin_access"]
 
   # Match the empty collections returned by ECS for existing task revisions.
   container_defaults = merge({ dockerLabels = {} }, {
@@ -167,6 +167,7 @@ resource "aws_ecs_service" "runtime" {
   platform_version                  = "LATEST"
   availability_zone_rebalancing     = "ENABLED"
   enable_execute_command            = true
+  wait_for_steady_state             = each.key == "production" ? true : null
   health_check_grace_period_seconds = each.key == "production" ? 90 : null
   tags                              = each.key == "pilot" ? local.pilot_tags : {}
 

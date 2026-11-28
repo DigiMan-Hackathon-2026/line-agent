@@ -266,6 +266,22 @@
       {
         "name": "APP_ORIGIN",
         "value": "https://${domain}"
+      },
+      {
+        "name": "ANSIM_MONITOR_PORT",
+        "value": "13164"
+      },
+      {
+        "name": "ANSIM_KURINIKKU_URL",
+        "value": "http://127.0.0.1:8000"
+      },
+      {
+        "name": "ANSIM_KUSURI_URL",
+        "value": "http://127.0.0.1:8100"
+      },
+      {
+        "name": "ANSIM_MATCHING_URL",
+        "value": "http://127.0.0.1:8101"
       }
     ],
     "linuxParameters": {
@@ -303,6 +319,10 @@
       {
         "name": "LINE_AGENT_PHONE_ALLOWLIST",
         "valueFrom": "${secret_arns.production_carrier}:LINE_AGENT_PHONE_ALLOWLIST::"
+      },
+      {
+        "name": "ADMIN_ACCESS_TOKEN",
+        "valueFrom": "${secret_arns.production_admin_access}"
       }
     ],
     "logConfiguration": {

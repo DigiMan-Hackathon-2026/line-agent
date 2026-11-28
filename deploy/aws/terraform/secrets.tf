@@ -7,6 +7,7 @@ locals {
     production_carrier       = { name = "doredore-production/carrier" }
     production_voice         = { name = "doredore-production/voice" }
     production_database      = { name = "doredore-production/database" }
+    production_admin_access  = { name = "doredore-production/admin-access", description = "Private Doredore administrator login" }
     production_clinic_token  = { name = "doredore-production/clinic-token", description = "Shared token between the local clinic API and the LINE app" }
     production_monitor_token = { name = "doredore-production/monitor-token" }
   }
