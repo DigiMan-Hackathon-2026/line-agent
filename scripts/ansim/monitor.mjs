@@ -8,6 +8,7 @@ if (!token || token.length < 32) throw new Error("ANSIM_MONITOR_TOKEN must have 
 
 const stageLabels = {
   received: "수신", deduplication: "중복 확인", download: "사진 다운로드", ocr: "문자 인식",
+  clinic_photo: "클리닉 사진 인식", drug_photo: "약 사진 인식",
   clinic_lookup: "클리닉 조회", kurinikku: "Kurinikku 조회", clinic_model: "클리닉 매칭 모델",
   drug_match: "약 매칭", drug_model: "약 매칭 모델", drug_info: "약 정보 조회", reply: "LINE 답장", total: "전체",
 };
@@ -114,8 +115,16 @@ function data() {
   const failures = totals.filter(({ outcome }) => outcome === "error" || outcome === "unavailable").length;
   const replyFailures = events.filter(({ stage, outcome }) => stage === "reply" && outcome === "error").length;
   const p95 = duration.length ? duration[Math.ceil(duration.length * .95) - 1] : null;
+  // Per stage over the whole hour, for the admin dashboard's service status page.
+  const stages = Object.keys(stageLabels).map((stage) => {
+    const of = events.filter((event) => event.stage === stage);
+    const ms = of.map((event) => event.ms).sort((a, b) => a - b);
+    const at = (q) => (ms.length ? ms[Math.ceil(ms.length * q) - 1] : null);
+    return { stage, count: of.length, errors: of.filter(({ outcome }) => outcome === "error" || outcome === "unavailable").length, p50: at(.5), p95: at(.95) };
+  }).filter(({ count }) => count > 0);
   return {
     probes, metrics: { requests: totals.length, failures, replyFailures, retryPercent: answered.length ? Math.round(retries / answered.length * 100) : null, p95 },
+    stages,
     events: events.slice(0, 80),
   };
 }
