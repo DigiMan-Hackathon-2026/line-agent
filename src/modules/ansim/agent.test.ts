@@ -70,7 +70,10 @@ describe("찍으면 안심 LINE flow", () => {
   it("sends a separate MFDS Flex card after a drug photo without fetching official product details", async () => {
     const { agent, line, match, info } = setup(null, null, {
       flexCards: true, loadImage: async () => Buffer.from("image"),
-      drugPhoto: async () => [{ name: "타이레놀정500mg" }, { name: "가스모틴정5mg" }],
+      drugPhoto: async () => [
+        { name: "타이레놀정500mg" }, { name: "가스모틴정5mg" },
+        { name: "테스트약소", candidates: ["테스트약소아용시럽", "테스트약소프트캡슐"] },
+      ],
     });
     await agent.handleEvent(textEvent("drug-mode", "薬の箱の写真を確認 · 약 포장 사진 확인"));
     const before = line.sent.length;
@@ -79,6 +82,8 @@ describe("찍으면 안심 LINE flow", () => {
     expect(reply).toHaveLength(2);
     expect(reply[0]).toMatchObject({ type: "flex", altText: expect.stringContaining("타이레놀정") });
     expect(JSON.stringify(reply[0])).toContain("가스모틴정");
+    expect(JSON.stringify(reply[0])).toContain("테스트약소（名前の一部のみ読み取り · 이름 일부만 읽음）");
+    expect(JSON.stringify(reply[0])).not.toMatch(/테스트약소아용시럽|테스트약소프트캡슐/);
     expect(JSON.stringify(reply[0])).not.toMatch(/500mg|5mg/);
     expect(reply[1]).toMatchObject({ type: "flex", altText: expect.stringContaining("식품의약품안전처") });
     expect(JSON.stringify(reply[1])).toContain("https://nedrug.mfds.go.kr/searchDrug");
@@ -127,6 +132,51 @@ describe("찍으면 안심 LINE flow", () => {
     expect(info).not.toHaveBeenCalled();
   });
 
+  it("routes retakes to Kusuri until it reads a drug name, then clears the selection", async () => {
+    const initial = Buffer.from("first photo");
+    const retry = Buffer.from("retaken photo");
+    const drugPhoto = vi.fn<NonNullable<DrugLookup["photo"]>>()
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([{ name: "테스트약정" }]);
+    const { agent, line, readImage, info } = setup(null, null, {
+      loadImage: async (id) => id === "first" ? initial : retry, drugPhoto,
+    });
+    await agent.handleEvent(textEvent("drug-mode", "薬の箱の写真を確認 · 약 포장 사진 확인"));
+    for (const id of ["first", "first-retake"]) {
+      await agent.handleEvent(image(id));
+      expect(line.sent.at(-1)?.message).toMatchObject({
+        type: "text", text: expect.stringContaining("약 이름을 읽지 못했어요"),
+        quickReply: { items: [{ type: "action", action: { type: "cameraRoll", label: "写真を送る · 사진 보내기" } }] },
+      });
+    }
+    await agent.handleEvent(image("second-retake"));
+    expect(line.sent.at(-2)?.message).toMatchObject({ type: "text", text: expect.stringContaining("테스트약정") });
+    expect(drugPhoto.mock.calls).toEqual([[initial], [retry], [retry]]);
+    expect(readImage).toHaveBeenCalledTimes(2);
+    await agent.handleEvent(image("after-success"));
+    expect(drugPhoto).toHaveBeenCalledTimes(3);
+    expect(info).not.toHaveBeenCalled();
+  });
+
+  it("does not restore the drug route if the user switches to clinic while OCR is running", async () => {
+    const reading = Promise.withResolvers<Awaited<ReturnType<NonNullable<DrugLookup["photo"]>>>>();
+    const started = Promise.withResolvers<void>();
+    const drugPhoto = vi.fn(() => {
+      started.resolve();
+      return reading.promise;
+    });
+    const clinicPhoto = vi.fn(async () => ({ candidates: [clinic], confirmed: clinic }));
+    const { agent } = setup(null, null, { loadImage: async () => Buffer.from("image"), drugPhoto, clinicPhoto });
+    await agent.handleEvent(textEvent("drug-mode", "薬の箱の写真を確認 · 약 포장 사진 확인"));
+    const pending = agent.handleEvent(image("drug-photo"));
+    await started.promise;
+    await agent.handleEvent(textEvent("clinic-mode", "クリニック広告の写真を確認 · 클리닉 광고 사진 확인"));
+    reading.resolve([]);
+    await pending;
+    await agent.handleEvent(image("clinic-photo"));
+    expect(drugPhoto).toHaveBeenCalledTimes(1);
+    expect(clinicPhoto).toHaveBeenCalledTimes(1);
+  });
+
   it.each([[4, false], [10, true]])("shows all %i readable drug names and a separate source message", async (count, hasReadings) => {
     const readings = Array.from({ length: count }, (_, index) => ({
       name: `테스트약${index}정`, strength: null,
@@ -157,7 +207,7 @@ describe("찍으면 안심 LINE flow", () => {
     expect(readImage).not.toHaveBeenCalled();
   });
 
-  it("cleans clipped label annotations and marks only unique catalog completions as candidates", async () => {
+  it("cleans clipped labels and distinguishes unique continuations from partial names", async () => {
     const names = [
       "삼아탄툼액(벤지다", "세플러캡슐(세파클", "맥스펜정(덱시부프", "코푸정_(1정)", "스트렌정(애엽",
       "아스케어정10밀리", "일동아목시실린수화", "테스트약소", "다른약이름",
@@ -186,7 +236,7 @@ describe("찍으면 안심 LINE flow", () => {
       expect(output()).toContain(`・${name}\n`);
     }
     expect(output()).toContain("・일동아목시실린수화물캡슐（候補 · 이름 후보）");
-    expect(output()).toContain("・테스트약소\n");
+    expect(output()).toContain("・테스트약소（名前の一部のみ読み取り · 이름 일부만 읽음）\n");
     expect(output()).toContain("・다른약이름\n");
     expect(output()).not.toMatch(/벤지다|\(1정\)|10밀리|250밀리그램|테스트약소아용시럽|다른약이름캡슐/);
     expect(info).not.toHaveBeenCalled();

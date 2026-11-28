@@ -50,6 +50,8 @@ export interface MatchingLookup {
 const photoHelp = "クリニックの広告や薬の箱の写真を送ってください。薬の写真では、読み取った薬の名前をお伝えします。個人情報は隠してください。\nクリニック名を添えて住所を聞いたり、箱に書かれた薬の名前と規格を添えて成分を聞いたりできます。\n\n클리닉 광고나 약 포장 사진을 보내 주세요. 약 사진에서는 읽은 약 이름을 알려드려요. 개인정보는 가려 주세요.\n클리닉 이름과 함께 주소를 묻거나, 포장에 적힌 약 이름과 함량으로 성분을 물어볼 수 있어요.";
 const photoActions = { clinic: menu.clinic, drug: menu.drug };
 type PhotoKind = keyof typeof photoActions;
+type PendingPhoto = { kind: PhotoKind; expires: number; processing?: boolean };
+const PHOTO_SELECTION_TTL_MS = 120_000;
 type Answer = { messages: LineMessage[]; outcome: Outcome };
 const photoNotice = {
   clinic: "広告の写真を1枚送ってください。画像は外部AIで読み取ります。個人情報が写っている部分は隠してください。\n광고 사진 한 장을 보내 주세요. 외부 AI가 사진을 읽어요. 개인정보가 보이는 부분은 가려 주세요.",
@@ -97,28 +99,39 @@ function photoDrugName(reading: string): string {
     .replace(/^[\s*·・!_]+|[\s_/.,:;*·・]+$/gu, "");
 }
 
-function photoDrugCompletion(name: string, candidates: string[]): string | undefined {
+type PhotoDrugLabel = { name: string; status: "read" | "candidate" | "partial" };
+
+function photoDrugLabel(name: string, candidates: string[]): PhotoDrugLabel {
   const identity = key(name);
-  if (identity.length < 4 || drugNameEnding.test(name)) return undefined;
-  const related = new Map(candidates.map(photoDrugName).map((candidate) => [key(candidate), candidate]));
-  const continuations = [...related].filter(([candidate]) => candidate.startsWith(identity));
-  if (continuations.length !== 1 || continuations[0][0] === identity) return undefined;
-  return continuations[0][1];
+  if (identity.length >= 4 && !drugNameEnding.test(name)) {
+    const related = new Map(candidates.map(photoDrugName).map((candidate) => [key(candidate), candidate]));
+    const continuations = [...related].filter(([candidate]) => candidate.startsWith(identity));
+    if (continuations.length > 1) return { name, status: "partial" };
+    if (continuations.length === 1 && continuations[0][0] !== identity) {
+      return { name: continuations[0][1], status: "candidate" };
+    }
+  }
+  return { name, status: "read" };
 }
 
 function drugPhotoAnswer(readings: DrugPhotoReading[], flex = false): Answer {
-  const names = new Map<string, { name: string; candidate: boolean }>();
+  const names = new Map<string, PhotoDrugLabel>();
   for (const reading of readings) {
     const readName = photoDrugName(reading.name);
     if (!/\p{L}/u.test(readName)) continue;
-    const completion = photoDrugCompletion(readName, reading.candidates ?? []);
-    const name = completion ?? readName;
-    const identity = key(name);
-    if (!names.has(identity) || !completion) names.set(identity, { name, candidate: Boolean(completion) });
+    const label = photoDrugLabel(readName, reading.candidates ?? []);
+    const identity = key(label.name);
+    const previous = names.get(identity);
+    if (!previous || label.status === "partial" || (label.status === "read" && previous.status === "candidate")) {
+      names.set(identity, label);
+    }
   }
   if (!names.size) return { messages: [message(drugPhotoRetry, true)], outcome: "retry" };
+  const suffix: Record<PhotoDrugLabel["status"], string> = {
+    read: "", candidate: "（候補 · 이름 후보）", partial: "（名前の一部のみ読み取り · 이름 일부만 읽음）",
+  };
   const list = [...names.values()].slice(0, MAX_DRUG_PHOTO_NAMES)
-    .map(({ name, candidate }) => `・${name}${candidate ? "（候補 · 이름 후보）" : ""}`).join("\n");
+    .map(({ name, status }) => `・${name}${suffix[status]}`).join("\n");
   const compare = "パッケージに書かれた名前と見比べてください。\n포장에 적힌 이름과 비교해 주세요.";
   if (flex) return {
     messages: [
@@ -273,7 +286,7 @@ type Options = {
 };
 
 export class AnsimAgent {
-  private readonly pendingPhotos = new Map<string, { kind: PhotoKind; expires: number }>();
+  private readonly pendingPhotos = new Map<string, PendingPhoto>();
 
   constructor(private readonly options: Options) {}
 
@@ -305,22 +318,33 @@ export class AnsimAgent {
       const choice = text === photoActions.clinic.text && this.options.clinicPhoto ? "clinic"
         : text === photoActions.drug.text && this.options.drugPhoto ? "drug" : null;
       const pending = this.pendingPhotos.get(user);
-      this.pendingPhotos.delete(user);
+      const kind = pending && !pending.processing && pending.expires > Date.now() ? pending.kind : null;
+      const drugPhotoAttempt = photoId && kind === "drug" ? pending : undefined;
+      if (drugPhotoAttempt) drugPhotoAttempt.processing = true;
+      else this.pendingPhotos.delete(user);
       let answer: Answer;
       if (choice) {
         if (this.pendingPhotos.size >= 512) {
           const oldest = this.pendingPhotos.keys().next().value;
           if (oldest !== undefined) this.pendingPhotos.delete(oldest);
         }
-        this.pendingPhotos.set(user, { kind: choice, expires: Date.now() + 120_000 });
+        this.pendingPhotos.set(user, { kind: choice, expires: Date.now() + PHOTO_SELECTION_TTL_MS });
         answer = { messages: [message(photoNotice[choice], true)], outcome: "help" };
       } else if (photoId || query) {
         void this.options.line.showLoading?.(user, 30);
-        const kind = pending && pending.expires > Date.now() ? pending.kind : null;
         answer = await this.answer(photoId, query, trace, kind)
           .catch(() => ({ messages: [message(unavailable, true)], outcome: "unavailable" }));
       } else {
         answer = { messages: [this.photoHelp()], outcome: "help" };
+      }
+      // A retry keeps the chosen route only if the user has not started another request.
+      if (drugPhotoAttempt && this.pendingPhotos.get(user) === drugPhotoAttempt) {
+        if (answer.outcome === "retry" || answer.outcome === "unavailable") {
+          drugPhotoAttempt.processing = false;
+          drugPhotoAttempt.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
+        } else {
+          this.pendingPhotos.delete(user);
+        }
       }
       await trace.step("reply", () => this.options.line.reply(event.replyToken, answer.messages));
       outcome = answer.outcome;
