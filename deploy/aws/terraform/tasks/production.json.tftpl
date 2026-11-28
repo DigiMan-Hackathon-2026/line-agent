@@ -1,0 +1,512 @@
+[
+  {
+    "name": "voice",
+    "image": "${images.voice}",
+    "portMappings": [
+      {
+        "containerPort": 18787,
+        "hostPort": 18787,
+        "protocol": "tcp"
+      }
+    ],
+    "essential": true,
+    "environment": [
+      {
+        "name": "VOICE_BRIDGE_APP_URL",
+        "value": "http://127.0.0.1:3121"
+      },
+      {
+        "name": "VOICE_BRIDGE_PORT",
+        "value": "18787"
+      },
+      {
+        "name": "VOICE_BRIDGE_KAT_REPEAT",
+        "value": "on"
+      }
+    ],
+    "linuxParameters": {
+      "initProcessEnabled": true
+    },
+    "secrets": [
+      {
+        "name": "KAT_WEBHOOK_SECRET",
+        "valueFrom": "${secret_arns.production_carrier}:KAT_WEBHOOK_SECRET::"
+      },
+      {
+        "name": "OPENAI_API_KEY",
+        "valueFrom": "${secret_arns.production_voice}:OPENAI_API_KEY::"
+      }
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "phone"
+      }
+    },
+    "healthCheck": {
+      "command": [
+        "CMD",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:18787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      ],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 15
+    }
+  },
+  {
+    "name": "monitor",
+    "image": "${images.voice}",
+    "essential": false,
+    "command": [
+      "node",
+      "monitor.mjs"
+    ],
+    "environment": [
+      {
+        "name": "ANSIM_MONITOR_APP_URL",
+        "value": "http://127.0.0.1:3120"
+      },
+      {
+        "name": "ANSIM_MONITOR_PORT",
+        "value": "13164"
+      },
+      {
+        "name": "ANSIM_KUSURI_URL",
+        "value": "http://127.0.0.1:8100"
+      },
+      {
+        "name": "ANSIM_MONITOR_PUBLIC_URL",
+        "value": "https://${domain}"
+      }
+    ],
+    "linuxParameters": {
+      "initProcessEnabled": true
+    },
+    "secrets": [
+      {
+        "name": "ANSIM_MONITOR_TOKEN",
+        "valueFrom": "${secret_arns.production_monitor_token}"
+      },
+      {
+        "name": "LINE_CHANNEL_SECRET",
+        "valueFrom": "${secret_arns.production_line}:LINE_CHANNEL_SECRET::"
+      },
+      {
+        "name": "LINE_CHANNEL_ACCESS_TOKEN",
+        "valueFrom": "${secret_arns.production_line}:LINE_CHANNEL_ACCESS_TOKEN::"
+      }
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "operations"
+      }
+    }
+  },
+  {
+    "name": "matching",
+    "image": "${images.matching}",
+    "essential": true,
+    "command": [
+      "uvicorn",
+      "examples.server:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "8101",
+      "--no-access-log"
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "photo"
+      }
+    },
+    "healthCheck": {
+      "command": [
+        "CMD",
+        "python",
+        "-c",
+        "import socket; socket.create_connection(('127.0.0.1', 8101), 3).close()"
+      ],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 45
+    }
+  },
+  {
+    "name": "clinic",
+    "image": "${images.clinic}",
+    "essential": true,
+    "command": [
+      "uvicorn",
+      "kurinikku.api:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "8000",
+      "--no-access-log"
+    ],
+    "environment": [
+      {
+        "name": "CLINIC_ML_URL",
+        "value": "http://127.0.0.1:8101"
+      },
+      {
+        "name": "GEMINI_MODEL",
+        "value": "gemini-3.5-flash-lite"
+      },
+      {
+        "name": "CLINIC_VLM",
+        "value": "gemini"
+      }
+    ],
+    "secrets": [
+      {
+        "name": "CLINIC_API_TOKEN",
+        "valueFrom": "${secret_arns.production_clinic_token}"
+      },
+      {
+        "name": "GEMINI_API_KEY",
+        "valueFrom": "${secret_arns.pilot_clinic_gemini}"
+      }
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "photo"
+      }
+    },
+    "healthCheck": {
+      "command": [
+        "CMD",
+        "python",
+        "-c",
+        "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
+      ],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 30
+    }
+  },
+  {
+    "name": "operator",
+    "image": "${images.line}",
+    "portMappings": [
+      {
+        "containerPort": 3121,
+        "hostPort": 3121,
+        "protocol": "tcp"
+      }
+    ],
+    "essential": true,
+    "command": [
+      "node",
+      "node_modules/next/dist/bin/next",
+      "start",
+      "--hostname",
+      "0.0.0.0",
+      "--port",
+      "3121"
+    ],
+    "environment": [
+      {
+        "name": "LINE_AGENT_CALLS_PER_USER_PER_DAY",
+        "value": "9"
+      },
+      {
+        "name": "LINE_AGENT_CALLS_PER_DAY",
+        "value": "40"
+      },
+      {
+        "name": "LINE_AGENT_STORE",
+        "value": "postgres"
+      },
+      {
+        "name": "APP_ENV",
+        "value": "preview"
+      },
+      {
+        "name": "LINE_AGENT_CALLS",
+        "value": "kat"
+      },
+      {
+        "name": "PREVIEW_DATABASE_HOST",
+        "value": "${database_host}"
+      },
+      {
+        "name": "NODE_EXTRA_CA_CERTS",
+        "value": "/usr/local/share/aws/rds-seoul.pem"
+      },
+      {
+        "name": "VOICE_BRIDGE_PUBLIC_HOST",
+        "value": "${domain}"
+      },
+      {
+        "name": "LINE_AGENT_SIMULATOR",
+        "value": "1"
+      },
+      {
+        "name": "VOICE_BRIDGE_PORT",
+        "value": "18787"
+      },
+      {
+        "name": "APP_ORIGIN",
+        "value": "https://${domain}"
+      }
+    ],
+    "linuxParameters": {
+      "initProcessEnabled": true
+    },
+    "secrets": [
+      {
+        "name": "DATABASE_URL",
+        "valueFrom": "${secret_arns.production_database}:OPERATOR_DATABASE_URL::"
+      },
+      {
+        "name": "LINE_AGENT_KEY_SECRET",
+        "valueFrom": "${secret_arns.production_line}:LINE_AGENT_KEY_SECRET::"
+      },
+      {
+        "name": "KAT_API_KEY",
+        "valueFrom": "${secret_arns.production_carrier}:KAT_API_KEY::"
+      },
+      {
+        "name": "KAT_FROM",
+        "valueFrom": "${secret_arns.production_carrier}:KAT_FROM::"
+      },
+      {
+        "name": "KAT_GROUP_ID",
+        "valueFrom": "${secret_arns.production_carrier}:KAT_GROUP_ID::"
+      },
+      {
+        "name": "KAT_WEBHOOK_SECRET",
+        "valueFrom": "${secret_arns.production_carrier}:KAT_WEBHOOK_SECRET::"
+      },
+      {
+        "name": "VOICE_BRIDGE_SECRET",
+        "valueFrom": "${secret_arns.production_carrier}:VOICE_BRIDGE_SECRET::"
+      },
+      {
+        "name": "LINE_AGENT_PHONE_ALLOWLIST",
+        "valueFrom": "${secret_arns.production_carrier}:LINE_AGENT_PHONE_ALLOWLIST::"
+      }
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "phone"
+      }
+    },
+    "healthCheck": {
+      "command": [
+        "CMD",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:3121/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      ],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 30
+    }
+  },
+  {
+    "name": "line",
+    "image": "${images.line}",
+    "portMappings": [
+      {
+        "containerPort": 3120,
+        "hostPort": 3120,
+        "protocol": "tcp"
+      }
+    ],
+    "essential": true,
+    "environment": [
+      {
+        "name": "APP_ENV",
+        "value": "production"
+      },
+      {
+        "name": "ANSIM_KURINIKKU_URL",
+        "value": "http://127.0.0.1:8000"
+      },
+      {
+        "name": "ANSIM_MATCHING_URL",
+        "value": "http://127.0.0.1:8101"
+      },
+      {
+        "name": "ANSIM_KUSURI_URL",
+        "value": "http://127.0.0.1:8100"
+      },
+      {
+        "name": "APP_ORIGIN",
+        "value": "https://${domain}"
+      },
+      {
+        "name": "ANSIM_CLINIC_CATALOG",
+        "value": "data/ansim/clinics.demo.json"
+      },
+      {
+        "name": "ANSIM_CLINIC_VISION",
+        "value": "on"
+      },
+      {
+        "name": "LINE_AGENT_STORE",
+        "value": "postgres"
+      },
+      {
+        "name": "LINE_AGENT_CALLS",
+        "value": "off"
+      },
+      {
+        "name": "ANSIM_KUSURI_OCR",
+        "value": "on"
+      },
+      {
+        "name": "NODE_EXTRA_CA_CERTS",
+        "value": "/usr/local/share/aws/rds-seoul.pem"
+      },
+      {
+        "name": "PRODUCTION_DATABASE_HOST",
+        "value": "${database_host}"
+      },
+      {
+        "name": "ANSIM_CARD_STYLE",
+        "value": "flex"
+      },
+      {
+        "name": "ANSIM_MONITOR_PORT",
+        "value": "13164"
+      }
+    ],
+    "linuxParameters": {
+      "initProcessEnabled": true
+    },
+    "secrets": [
+      {
+        "name": "ANSIM_KURINIKKU_TOKEN",
+        "valueFrom": "${secret_arns.production_clinic_token}"
+      },
+      {
+        "name": "DATABASE_URL",
+        "valueFrom": "${secret_arns.production_database}:LINE_DATABASE_URL::"
+      },
+      {
+        "name": "LINE_CHANNEL_SECRET",
+        "valueFrom": "${secret_arns.production_line}:LINE_CHANNEL_SECRET::"
+      },
+      {
+        "name": "LINE_CHANNEL_ACCESS_TOKEN",
+        "valueFrom": "${secret_arns.production_line}:LINE_CHANNEL_ACCESS_TOKEN::"
+      },
+      {
+        "name": "LINE_AGENT_KEY_SECRET",
+        "valueFrom": "${secret_arns.production_line}:LINE_AGENT_KEY_SECRET::"
+      },
+      {
+        "name": "LINE_AGENT_LINK_SECRET",
+        "valueFrom": "${secret_arns.production_line}:LINE_AGENT_LINK_SECRET::"
+      },
+      {
+        "name": "ANSIM_MONITOR_TOKEN",
+        "valueFrom": "${secret_arns.production_monitor_token}"
+      }
+    ],
+    "dependsOn": [
+      {
+        "containerName": "clinic",
+        "condition": "HEALTHY"
+      },
+      {
+        "containerName": "drug",
+        "condition": "HEALTHY"
+      },
+      {
+        "containerName": "matching",
+        "condition": "HEALTHY"
+      }
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "photo"
+      }
+    },
+    "healthCheck": {
+      "command": [
+        "CMD",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:3120/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      ],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 30
+    }
+  },
+  {
+    "name": "drug",
+    "image": "${images.drug}",
+    "essential": true,
+    "command": [
+      "uvicorn",
+      "app.main:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "8100",
+      "--no-access-log"
+    ],
+    "environment": [
+      {
+        "name": "GEMINI_MODEL",
+        "value": "gemini-3.5-flash-lite"
+      }
+    ],
+    "secrets": [
+      {
+        "name": "GEMINI_API_KEY",
+        "valueFrom": "${secret_arns.pilot_drug_gemini}"
+      }
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "photo"
+      }
+    },
+    "healthCheck": {
+      "command": [
+        "CMD",
+        "python",
+        "-c",
+        "import json; from urllib.request import urlopen; status=json.load(urlopen('http://127.0.0.1:8100/health', timeout=3)); assert status['kr_products']>1000"
+      ],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 30
+    }
+  }
+]

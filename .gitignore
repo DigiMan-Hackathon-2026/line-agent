@@ -5,6 +5,10 @@
 !.env.*.example
 .aws/
 .codex/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
 *.pem
 *.key
 *.p12

@@ -35,15 +35,25 @@ clang -fmodules -framework Foundation -framework Vision scripts/ansim/vision-ocr
 
 ### AWS 비공개 검증 환경
 
-[`deploy/aws`](../deploy/aws)의 CloudFormation 템플릿은 서울 리전에 비공개 ECR과 Fargate 태스크를 구성한다. 태스크에는 LINE 시뮬레이터, Kurin ikku, Kusuri, 매칭 모델이 함께 실행된다. 모델과 클리닉 데이터의 버전을 기록하고, 태스크 정의는 ECR 이미지 다이제스트를 사용한다. Gemini 키는 Secrets Manager에서 각 컨테이너에 주입한다.
+서울 리전의 비공개 검증 서비스 `doredore-personal`은 [`deploy/aws/terraform`](../deploy/aws/terraform)에서 관리한다. LINE 시뮬레이터, Kurin ikku, Kusuri와 매칭 모델이 하나의 Fargate 태스크에서 실행되며 Gemini 키는 Secrets Manager에서 주입한다. 검증 환경이 필요할 때 `compute.tf`의 `pilot.replicas`를 `1`로 설정하고 Terraform을 적용한다. 검증이 끝나면 `0`으로 되돌린다.
 
 AWS 계정의 권한과 Session Manager 플러그인이 있는 기기에서 `sh deploy/aws/connect.sh <AWS프로필>`을 실행한다. 연결 중에는 `http://127.0.0.1:13161/dev/line-agent`를 열어 합성 사진으로 확인한다. 이 환경의 LINE 시뮬레이터는 응답을 기록하고, 외부 발신과 공개 LINE 웹훅은 사용하지 않는다.
 
 ### AWS 운영 환경
 
-운영용 `doredore-production-network`은 CloudFront의 HTTPS 주소, 내부 로드 밸런서, 암호화된 전용 PostgreSQL을 제공한다. `doredore-production`은 LINE, Kurinikku, Kusuri, 매칭 모델, KAT 음성 중계와 운영 모니터를 실행한다. 앱 이미지는 ECR 다이제스트를 고정하고 기존 LINE 계정과 KAT 프로젝트의 자격 증명은 Secrets Manager에서 주입한다. 공개 URL로 들어오는 LINE 요청과 KAT 상태 알림은 서명을 검증한다. KAT는 발신 요청마다 AWS 중계 주소와 상태 콜백 주소를 전달받는다.
+운영 AWS 계정 `4540`의 CloudFront, 내부 로드 밸런서, 전용 PostgreSQL, ECS, ECR 및 IAM은 [`deploy/aws/terraform`](../deploy/aws/terraform)에서 관리한다. `doredore-production`은 LINE, Kurinikku, Kusuri, 매칭 모델, KAT 음성 중계와 운영 모니터를 실행한다. 공개 URL로 들어오는 LINE 요청과 KAT 상태 알림은 서명을 검증한다. KAT는 발신 요청마다 AWS 중계 주소와 상태 콜백 주소를 전달받는다.
 
-데이터베이스의 관리자 자격 증명은 초기화에만 쓴다. `deploy/aws/bootstrap-production-db.mjs`로 운영 LINE과 전화 도구의 데이터베이스를 각각 초기화하고, 연결 검증 후 네트워크 스택의 `DatabaseBootstrapEnabled`를 `false`로 변경해 초기화 경로를 닫는다. 앱은 별도 실행 계정과 호스트를 확인하는 TLS 연결을 사용한다.
+```sh
+export AWS_PROFILE=default
+terraform -chdir=deploy/aws/terraform init
+terraform -chdir=deploy/aws/terraform plan -out=doredore.tfplan
+terraform -chdir=deploy/aws/terraform apply doredore.tfplan
+aws ecs wait services-stable --region ap-northeast-2 --cluster doredore-production --services doredore-production
+```
+
+Terraform 상태는 서울 리전의 전용 S3 버킷에 저장한다. 버전 관리와 암호화, 상태 파일 잠금이 켜져 있다. 시크릿 값은 Secrets Manager에서 관리하며 Terraform은 ARN을 참조한다. 이미지를 배포할 때 `images.tf`에서 대상 환경의 이미지 다이제스트를 바꾸고 계획을 확인한다. 기존 CloudFormation 원본과 가져오기 목록은 상태 버킷의 `doredore/handoff/`에 보관한다.
+
+운영 LINE과 전화 도구는 이미 초기화된 별도 데이터베이스와 실행 계정을 사용한다. 전용 RDS를 새로 초기화할 경우에만 `deploy/aws/bootstrap-production-db.mjs`를 사용한다. 이 스크립트는 비공개 연결에서 관리자 자격 증명으로 스키마와 실행 계정을 만들고 TLS를 검증한다.
 
 운영 전환 전에 `node --env-file=<운영설정파일> deploy/aws/verify-production.mjs <CloudFront호스트>`로 LINE의 공식 웹훅 점검, KAT의 서명된 WebSocket 연결과 상태 콜백을 확인한다. `cutover <이전호스트>`를 추가하면 공개 LINE 웹훅을 변경한다. 공식 웹훅 검증이 실패하면 이전 주소를 복원한다. 이 검증은 실제 발신과 채팅 메시지 전송 없이 실행한다.
 

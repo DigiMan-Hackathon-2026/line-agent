@@ -1,0 +1,234 @@
+[
+  {
+    "name": "line",
+    "image": "${images.line}",
+    "essential": true,
+    "environment": [
+      {
+        "name": "ANSIM_CLINIC_CATALOG",
+        "value": "data/ansim/clinics.demo.json"
+      },
+      {
+        "name": "ANSIM_CLINIC_VISION",
+        "value": "on"
+      },
+      {
+        "name": "ANSIM_KUSURI_OCR",
+        "value": "on"
+      },
+      {
+        "name": "LINE_AGENT_CALLS",
+        "value": "off"
+      },
+      {
+        "name": "APP_ENV",
+        "value": "preview"
+      },
+      {
+        "name": "ANSIM_KURINIKKU_URL",
+        "value": "http://127.0.0.1:8000"
+      },
+      {
+        "name": "ANSIM_MATCHING_URL",
+        "value": "http://127.0.0.1:8101"
+      },
+      {
+        "name": "ANSIM_SIMULATOR",
+        "value": "photos"
+      },
+      {
+        "name": "ANSIM_CARD_STYLE",
+        "value": "flex"
+      },
+      {
+        "name": "LINE_AGENT_SIMULATOR",
+        "value": "1"
+      },
+      {
+        "name": "ANSIM_KUSURI_URL",
+        "value": "http://127.0.0.1:8100"
+      }
+    ],
+    "linuxParameters": {
+      "initProcessEnabled": true
+    },
+    "secrets": [
+      {
+        "name": "ANSIM_KURINIKKU_TOKEN",
+        "valueFrom": "${secret_arns.pilot_clinic_token}"
+      }
+    ],
+    "dependsOn": [
+      {
+        "containerName": "clinic",
+        "condition": "HEALTHY"
+      },
+      {
+        "containerName": "drug",
+        "condition": "HEALTHY"
+      },
+      {
+        "containerName": "matching",
+        "condition": "HEALTHY"
+      }
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "photo"
+      }
+    },
+    "healthCheck": {
+      "command": [
+        "CMD",
+        "node",
+        "-e",
+        "fetch('http://127.0.0.1:3120/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      ],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 30
+    }
+  },
+  {
+    "name": "drug",
+    "image": "${images.drug}",
+    "essential": true,
+    "command": [
+      "uvicorn",
+      "app.main:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "8100",
+      "--no-access-log"
+    ],
+    "environment": [
+      {
+        "name": "GEMINI_MODEL",
+        "value": "gemini-3.5-flash-lite"
+      }
+    ],
+    "secrets": [
+      {
+        "name": "GEMINI_API_KEY",
+        "valueFrom": "${secret_arns.pilot_drug_gemini}"
+      }
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "photo"
+      }
+    },
+    "healthCheck": {
+      "command": [
+        "CMD",
+        "python",
+        "-c",
+        "import json; from urllib.request import urlopen; status=json.load(urlopen('http://127.0.0.1:8100/health', timeout=3)); assert status['kr_products']>1000"
+      ],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 30
+    }
+  },
+  {
+    "name": "clinic",
+    "image": "${images.clinic}",
+    "essential": true,
+    "command": [
+      "uvicorn",
+      "kurinikku.api:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "8000",
+      "--no-access-log"
+    ],
+    "environment": [
+      {
+        "name": "CLINIC_ML_URL",
+        "value": "http://127.0.0.1:8101"
+      },
+      {
+        "name": "GEMINI_MODEL",
+        "value": "gemini-3.5-flash-lite"
+      },
+      {
+        "name": "CLINIC_VLM",
+        "value": "gemini"
+      }
+    ],
+    "secrets": [
+      {
+        "name": "CLINIC_API_TOKEN",
+        "valueFrom": "${secret_arns.pilot_clinic_token}"
+      },
+      {
+        "name": "GEMINI_API_KEY",
+        "valueFrom": "${secret_arns.pilot_clinic_gemini}"
+      }
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "photo"
+      }
+    },
+    "healthCheck": {
+      "command": [
+        "CMD",
+        "python",
+        "-c",
+        "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
+      ],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 30
+    }
+  },
+  {
+    "name": "matching",
+    "image": "${images.matching}",
+    "essential": true,
+    "command": [
+      "uvicorn",
+      "examples.server:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "8101",
+      "--no-access-log"
+    ],
+    "logConfiguration": {
+      "logDriver": "awslogs",
+      "options": {
+        "awslogs-group": "${log_group}",
+        "awslogs-region": "ap-northeast-2",
+        "awslogs-stream-prefix": "photo"
+      }
+    },
+    "healthCheck": {
+      "command": [
+        "CMD",
+        "python",
+        "-c",
+        "import socket; socket.create_connection(('127.0.0.1', 8101), 3).close()"
+      ],
+      "interval": 30,
+      "timeout": 5,
+      "retries": 3,
+      "startPeriod": 45
+    }
+  }
+]
