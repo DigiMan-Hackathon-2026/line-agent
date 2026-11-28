@@ -93,9 +93,19 @@ function resultCard(call: Call): LineMessage {
 
 export type ClinicCallGateway = Pick<ClinicCalls, "offer" | "handle">;
 
-export function clinicCallProxy(token: string): ClinicCallGateway {
+/** The operator that places clinic calls: the same task by default, or the call service by its private DNS name. */
+export function clinicCallOperatorUrl(value: string | undefined): string {
+  const url = URL.parse(value?.trim() || "http://127.0.0.1:3121");
+  if (!url || url.protocol !== "http:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash
+      || !(url.hostname === "127.0.0.1" || /^[a-z0-9-]+\.doredore\.internal$/.test(url.hostname))) {
+    throw new Error("ANSIM_CLINIC_CALL_URL must be http://127.0.0.1:<port> or a doredore.internal name");
+  }
+  return new URL("/api/v1/integrations/voice/clinic-calls", url).href;
+}
+
+export function clinicCallProxy(token: string, endpoint = clinicCallOperatorUrl(undefined)): ClinicCallGateway {
   const request = async (body: object, timeout: number) => {
-    const response = await fetch("http://127.0.0.1:3121/api/v1/integrations/voice/clinic-calls", {
+    const response = await fetch(endpoint, {
       method: "POST", redirect: "error", cache: "no-store",
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify(body), signal: AbortSignal.timeout(timeout),

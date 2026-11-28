@@ -55,11 +55,14 @@ locals {
     task_network_18787       = { group = "task_network", from = 18787, to = 18787, peer = "load_balancer_network" }
     database_network_5432    = { group = "database_network", from = 5432, to = 5432, peer = "task_network" }
     load_balancer_network_80 = { group = "load_balancer_network", from = 80, to = 80, prefix_list = "pl-22a6434b" }
+    # Queue workers ask the call service (operator) to place clinic calls.
+    task_network_3121_self = { group = "task_network", from = 3121, to = 3121, peer = "task_network" }
   }
   egress = {
     load_balancer_network_3120  = { group = "load_balancer_network", from = 3120, to = 3121, peer = "task_network" }
     load_balancer_network_18787 = { group = "load_balancer_network", from = 18787, to = 18787, peer = "task_network" }
     task_network_443            = { group = "task_network", from = 443, to = 443, cidr = "0.0.0.0/0" }
+    task_network_3121_self      = { group = "task_network", from = 3121, to = 3121, peer = "task_network" }
     task_network_5432_a         = { group = "task_network", from = 5432, to = 5432, cidr = local.private_subnets.a.cidr }
     task_network_5432_b         = { group = "task_network", from = 5432, to = 5432, cidr = local.private_subnets.b.cidr }
     pilot_network_443           = { group = "pilot_network", from = 443, to = 443, cidr = "0.0.0.0/0" }

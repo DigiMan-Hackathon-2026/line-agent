@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Clinic, ClinicLookup, MatchingLookup } from "./agent";
+import type { Clinic, ClinicLookup, ClinicSelection, MatchingLookup } from "./agent";
 
 // Opening records bundled with chikumyeon-matching v1.2.1.
 const CLINIC_RECORD_DATE = "2025-12-31";
@@ -60,6 +60,19 @@ function localPost(value: string, setting: string, timeout: number, token?: stri
   };
 }
 
+async function selectClinic(post: ReturnType<typeof localPost>, selection: ClinicSelection): Promise<Clinic | null> {
+  const selected = await post("/v1/clinic/select", { candidate_id: selection.candidateId, reading: selection.reading ?? null });
+  const chosen = record(selected.clinic);
+  return selected.status === "confirmed" && chosen.id === selection.candidateId ? clinic(chosen, chosen.id, chosen.ref_date) : null;
+}
+
+/** Rebuilds a candidate's branch lookup from its stored selection (another worker may have offered it). */
+export function kurinikkuSelect(value: string | undefined, token?: string): ((selection: ClinicSelection) => Promise<Clinic | null>) | null {
+  if (!value) return null;
+  const post = localPost(value, "ANSIM_KURINIKKU_URL", 24_000, token);
+  return (selection) => selectClinic(post, selection);
+}
+
 function kurinikkuResult(result: Record<string, unknown>, post: ReturnType<typeof localPost>): Awaited<ReturnType<ClinicLookup>> {
   if (result.status === "confirmed") {
     const row = record(result.clinic);
@@ -74,15 +87,11 @@ function kurinikkuResult(result: Record<string, unknown>, post: ReturnType<typeo
       const address = field(row.address, 300);
       if (!name || !address) return [];
       const candidateId = field(row.id, 256);
-      const select = /^[A-Za-z0-9+/=]+$/u.test(candidateId) ? async () => {
-        const selected = await post("/v1/clinic/select", {
-          candidate_id: candidateId, reading: result.reading ?? null,
-        });
-        const chosen = record(selected.clinic);
-        return selected.status === "confirmed" && chosen.id === candidateId
-          ? clinic(chosen, chosen.id, chosen.ref_date) : null;
-      } : undefined;
-      return [{ name, address, select }];
+      // The selection is plain data so another worker can make the same request later.
+      const selection: ClinicSelection | undefined = /^[A-Za-z0-9+/=]+$/u.test(candidateId)
+        ? { candidateId, reading: result.reading ?? null } : undefined;
+      const select = selection ? () => selectClinic(post, selection) : undefined;
+      return [{ name, address, select, selection }];
     });
     return { candidates, confirmed: null };
   }

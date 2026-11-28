@@ -8,6 +8,7 @@ import branding from "./branding.json";
 import menu from "./menu.json";
 import { CLINIC_CALL_DATA, type ClinicCallGateway } from "./clinic-calls";
 import { Trace, type Outcome, type Reporter } from "./telemetry";
+import { MemoryUserStateStore, type UserStateStore } from "./user-state";
 
 type ClinicReference = { url: string; checkedAt: string };
 export type Clinic = {
@@ -29,8 +30,12 @@ export interface DrugLookup {
 
 export const MAX_DRUG_PHOTO_NAMES = 10;
 
+/** What Kurinikku needs to confirm one branch later: plain data, so any worker can repeat it. */
+export type ClinicSelection = { candidateId: string; reading: unknown };
+
 type ClinicCandidate = Pick<Clinic, "name" | "address"> & Partial<Pick<Clinic, "opening" | "foreignRegistration">> & {
   select?: () => Promise<Clinic | null>;
+  selection?: ClinicSelection;
 };
 export type ClinicLookup = (text: string) => Promise<{ candidates: ClinicCandidate[]; confirmed: Clinic | null }>;
 
@@ -54,8 +59,10 @@ const clinicRetakeButton: FlexButton = {
 };
 type ClinicOffer = { id: string; candidates: ClinicCandidate[]; expires: number; processing?: boolean };
 type DrugChoices = { id: string; name: string; products: DrugCandidate[]; status: PhotoDrugLabel["status"] | "official" };
-type PendingPhoto = { kind: PhotoKind; expires: number; processing?: boolean; choices?: DrugChoices[]; retake?: DrugChoices };
+type PendingPhoto = { token: string; kind: PhotoKind; expires: number; processing?: boolean; choices?: DrugChoices[]; retake?: DrugChoices };
 const PHOTO_SELECTION_TTL_MS = 120_000;
+/** Stored state outlives its own expiry a little, so a slow answer can still find the request it belongs to. */
+const STATE_GRACE_MS = 10 * 60_000;
 type Answer = { messages: LineMessage[]; outcome: Outcome; choices?: DrugChoices[]; clinicOffer?: ClinicOffer };
 const photoNotice = {
   clinic: {
@@ -373,13 +380,64 @@ type Options = {
   clinicCalls?: ClinicCallGateway;
   flexCards?: boolean;
   drugDetailLiffId?: string | null;
+  /** Where per-user state lives; shared storage when several workers read the event queue. */
+  state?: UserStateStore;
+  /** Confirms one offered branch from its stored selection (Kurinikku /v1/clinic/select). */
+  clinicSelect?: ((selection: ClinicSelection) => Promise<Clinic | null>) | null;
 };
 
-export class AnsimAgent {
-  private readonly pendingPhotos = new Map<string, PendingPhoto>();
-  private readonly pendingClinicOffers = new Map<string, ClinicOffer>();
+type StoredCandidate = Omit<ClinicCandidate, "select">;
+type StoredOffer = Omit<ClinicOffer, "candidates"> & { candidates: StoredCandidate[] };
 
-  constructor(private readonly options: Options) {}
+export class AnsimAgent {
+  private readonly state: UserStateStore;
+
+  constructor(private readonly options: Options) {
+    this.state = options.state ?? new MemoryUserStateStore();
+  }
+
+  // Pending photo: which photo the user is about to send and the drug choices on screen.
+  // A token stands in for object identity: "still current" means nobody replaced it since.
+  private loadPhoto(user: string): Promise<PendingPhoto | null> {
+    return this.state.get<PendingPhoto>("photo", user, Date.now());
+  }
+
+  private savePhoto(user: string, pending: PendingPhoto): Promise<void> {
+    return this.state.set("photo", user, pending, pending.expires + STATE_GRACE_MS);
+  }
+
+  private async isCurrentPhoto(user: string, pending: PendingPhoto): Promise<boolean> {
+    return (await this.loadPhoto(user))?.token === pending.token;
+  }
+
+  private async savePhotoIfCurrent(user: string, pending: PendingPhoto): Promise<void> {
+    if (await this.isCurrentPhoto(user, pending)) await this.savePhoto(user, pending);
+  }
+
+  // Clinic branches offered for the user to pick from. Functions do not survive storage,
+  // so each candidate keeps its Kurinikku selection and the lookup is rebuilt on load.
+  private async loadOffer(user: string): Promise<ClinicOffer | null> {
+    const stored = await this.state.get<StoredOffer>("clinic_offer", user, Date.now());
+    if (!stored) return null;
+    const select = this.options.clinicSelect;
+    return {
+      ...stored,
+      candidates: stored.candidates.map((candidate) => ({
+        ...candidate,
+        ...(candidate.selection && select ? { select: () => select(candidate.selection!) } : {}),
+      })),
+    };
+  }
+
+  private saveOffer(user: string, offer: ClinicOffer): Promise<void> {
+    // Functions do not serialize; JSON drops each candidate's select and keeps its selection.
+    const stored: StoredOffer = JSON.parse(JSON.stringify(offer));
+    return this.state.set("clinic_offer", user, stored, Math.max(offer.expires, Date.now()) + STATE_GRACE_MS);
+  }
+
+  private async isCurrentOffer(user: string, offer: ClinicOffer): Promise<boolean> {
+    return (await this.loadOffer(user))?.id === offer.id;
+  }
 
   welcomeMessage(resend = false): LineMessage {
     const title = resend ? "どちらの写真ですか？ · 어떤 사진인가요?"
@@ -443,14 +501,14 @@ export class AnsimAgent {
         outcome = "help";
         return;
       }
-      const pending = this.pendingPhotos.get(user);
+      const pending = await this.loadPhoto(user);
       const now = Date.now();
       const kind = pending && !pending.processing && pending.expires > now ? pending.kind : null;
       if (clinicSelection) {
         outcome = await this.selectClinic(clinicSelection, user, event.replyToken, trace);
         return;
       }
-      if (choice || query || (photoId && kind)) this.pendingClinicOffers.delete(user);
+      if (choice || query || (photoId && kind)) await this.state.delete("clinic_offer", user);
       if (candidateSelection) {
         const [, id, action] = /^ansim-drug:([a-f\d-]{36}):([0-2]|review|retake)$/u.exec(candidateSelection) ?? [];
         const offered = kind === "drug" ? pending?.choices?.find((item) => item.id === id) : undefined;
@@ -461,68 +519,69 @@ export class AnsimAgent {
         }
         if (offered && pending && action === "retake") {
           pending.processing = true;
+          await this.savePhoto(user, pending);
           try {
             await trace.step("reply", () => this.options.line.reply(event.replyToken, [ansimCard({
               tone: "drug", title: offered.name, detail: "この薬の箱だけを撮ってください。\n이 약 상자만 다시 찍어 주세요.",
             }, retakePhoto)]));
-            if (this.pendingPhotos.get(user) === pending) {
-              pending.retake = offered;
-              pending.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
-            }
+            pending.retake = offered;
+            pending.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
           } finally {
             pending.processing = false;
+            await this.savePhotoIfCurrent(user, pending);
           }
           outcome = "help";
           return;
         }
         const product = offered?.products[Number(action)];
-        if (product && pending) pending.processing = true;
+        if (product && pending) {
+          pending.processing = true;
+          await this.savePhoto(user, pending);
+        }
         try {
           const lookedUp = product ? await this.loadDrugInfo(product.item_seq, trace, product.name) : null;
-          const active = pending && this.pendingPhotos.get(user) === pending;
+          const active = pending ? await this.isCurrentPhoto(user, pending) : false;
           const info = active ? lookedUp : null;
           const messages: LineMessage[] = info
             ? [drugMessage(info, this.options.flexCards, this.options.drugDetailLiffId)]
             : [{ type: "text", text: product && active ? unavailable : expiredChoices }];
           await trace.step("reply", () => this.options.line.reply(event.replyToken, messages));
-          if (info && pending && this.pendingPhotos.get(user) === pending) {
+          if (info && pending) {
             if (offered?.status !== "official") pending.choices = pending.choices?.filter((item) => item.id !== id);
             if (pending.retake?.id === id) pending.retake = undefined;
             pending.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
           }
           outcome = info ? "ok" : "retry";
         } finally {
-          if (product && pending) pending.processing = false;
+          if (product && pending) {
+            pending.processing = false;
+            await this.savePhotoIfCurrent(user, pending);
+          }
         }
         return;
       }
-      const drugPhotoAttempt = photoId && kind === "drug" ? pending : undefined;
-      if (drugPhotoAttempt) drugPhotoAttempt.processing = true;
-      else if ((photoId && kind === "clinic") || query || (pending && pending.expires <= now)) this.pendingPhotos.delete(user);
+      const drugPhotoAttempt = photoId && kind === "drug" ? pending ?? undefined : undefined;
+      if (drugPhotoAttempt) {
+        drugPhotoAttempt.processing = true;
+        await this.savePhoto(user, drugPhotoAttempt);
+      } else if ((photoId && kind === "clinic") || query || (pending && pending.expires <= now)) await this.state.delete("photo", user);
       let answer: Answer;
       let clinicSearch: ClinicOffer | undefined;
       if (choice) {
-        if (this.pendingPhotos.size >= 512) {
-          const oldest = this.pendingPhotos.keys().next().value;
-          if (oldest !== undefined) this.pendingPhotos.delete(oldest);
-        }
-        const selection: PendingPhoto = { kind: choice, expires: now + PHOTO_SELECTION_TTL_MS, processing: true };
-        this.pendingPhotos.set(user, selection);
+        const selection: PendingPhoto = { token: randomUUID(), kind: choice, expires: now + PHOTO_SELECTION_TTL_MS, processing: true };
+        await this.savePhoto(user, selection);
         await trace.step("reply", () => this.options.line.reply(event.replyToken, [this.requestPhoto(choice, clinicRetake)]));
         selection.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
         selection.processing = false;
+        await this.savePhotoIfCurrent(user, selection);
         outcome = "help";
         return;
       } else if (photoId && !kind) {
         answer = { messages: [this.welcomeMessage(true)], outcome: "help" };
       } else if (photoId || query) {
         if (kind === "clinic" && photoId || query?.kind === "clinic") {
-          if (this.pendingClinicOffers.size >= 512) {
-            const oldest = this.pendingClinicOffers.keys().next().value;
-            if (oldest !== undefined) this.pendingClinicOffers.delete(oldest);
-          }
-          clinicSearch = { id: "", candidates: [], expires: 0 };
-          this.pendingClinicOffers.set(user, clinicSearch);
+          clinicSearch = { id: randomUUID(), candidates: [], expires: 0 };
+          await this.saveOffer(user, clinicSearch);
         }
         void this.options.line.showLoading?.(user, 30);
         answer = await this.answer(user, photoId, query, trace, kind, drugPhotoAttempt?.retake)
@@ -538,20 +597,23 @@ export class AnsimAgent {
       try {
         await trace.step("reply", () => this.options.line.reply(event.replyToken, answer.messages));
       } catch (error) {
-        if (drugPhotoAttempt) drugPhotoAttempt.processing = false;
-        if (clinicSearch && this.pendingClinicOffers.get(user) === clinicSearch) this.pendingClinicOffers.delete(user);
+        if (drugPhotoAttempt) {
+          drugPhotoAttempt.processing = false;
+          await this.savePhotoIfCurrent(user, drugPhotoAttempt);
+        }
+        if (clinicSearch && await this.isCurrentOffer(user, clinicSearch)) await this.state.delete("clinic_offer", user);
         throw error;
       }
-      if (clinicSearch && this.pendingClinicOffers.get(user) === clinicSearch) {
+      if (clinicSearch && await this.isCurrentOffer(user, clinicSearch)) {
         if (answer.clinicOffer) {
           answer.clinicOffer.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
-          this.pendingClinicOffers.set(user, answer.clinicOffer);
+          await this.saveOffer(user, answer.clinicOffer);
         } else {
-          this.pendingClinicOffers.delete(user);
+          await this.state.delete("clinic_offer", user);
         }
       }
       // A retry keeps the chosen route only if the user has not started another request.
-      if (drugPhotoAttempt && this.pendingPhotos.get(user) === drugPhotoAttempt) {
+      if (drugPhotoAttempt && await this.isCurrentPhoto(user, drugPhotoAttempt)) {
         const target = drugPhotoAttempt.retake;
         if (target) {
           if (answer.outcome === "partial" || answer.outcome === "ok") {
@@ -563,12 +625,14 @@ export class AnsimAgent {
           }
           drugPhotoAttempt.processing = false;
           drugPhotoAttempt.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
+          await this.savePhoto(user, drugPhotoAttempt);
         } else if (answer.choices?.length || answer.outcome === "partial" || answer.outcome === "retry" || answer.outcome === "unavailable") {
           drugPhotoAttempt.choices = answer.choices;
           drugPhotoAttempt.processing = false;
           drugPhotoAttempt.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
+          await this.savePhoto(user, drugPhotoAttempt);
         } else {
-          this.pendingPhotos.delete(user);
+          await this.state.delete("photo", user);
         }
       }
       outcome = answer.outcome;
@@ -579,7 +643,7 @@ export class AnsimAgent {
 
   private async selectClinic(data: string, user: string, replyToken: string, trace: Trace): Promise<Outcome> {
     const [, id, index] = /^ansim-clinic:([a-f\d-]{36}):([0-3])$/u.exec(data) ?? [];
-    const offer = this.pendingClinicOffers.get(user);
+    const offer = await this.loadOffer(user);
     const candidate = offer && !offer.processing && offer.expires > Date.now() && offer.id === id
       ? offer.candidates[Number(index)] : undefined;
     if (!offer || !candidate || !(candidate.opening || candidate.select)) {
@@ -587,6 +651,7 @@ export class AnsimAgent {
       return "retry";
     }
     offer.processing = true;
+    await this.saveOffer(user, offer);
     try {
       const branch = await trace.step("clinic_lookup", async () => {
         if (candidate.opening) return {
@@ -597,7 +662,7 @@ export class AnsimAgent {
         const address = (value: string) => normalizeClinicAddress(value).replace(/\s+/gu, "");
         return record && address(record.address) === address(candidate.address) ? record : null;
       }, (record) => record ? "ok" : "empty").catch(() => null);
-      if (this.pendingClinicOffers.get(user) !== offer) {
+      if (!(await this.isCurrentOffer(user, offer))) {
         await trace.step("reply", () => this.options.line.reply(replyToken, [message(expiredChoices)]));
         return "retry";
       }
@@ -605,10 +670,14 @@ export class AnsimAgent {
         ? clinicMessages({ matches: [candidate], addressed: [branch] }, this.options.flexCards, null, await this.clinicCallAction(user, branch))
         : [ansimCard({ tone: "clinic", title: candidate.name, detail: unavailable, actions: [clinicRetakeButton] })];
       await trace.step("reply", () => this.options.line.reply(replyToken, messages));
-      if (branch && this.pendingClinicOffers.get(user) === offer) this.pendingClinicOffers.delete(user);
+      if (branch && await this.isCurrentOffer(user, offer)) {
+        await this.state.delete("clinic_offer", user);
+        return "ok";
+      }
       return branch ? "ok" : "unavailable";
     } finally {
       offer.processing = false;
+      if (await this.isCurrentOffer(user, offer)) await this.saveOffer(user, offer);
     }
   }
 
