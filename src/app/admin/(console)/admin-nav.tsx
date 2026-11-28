@@ -11,6 +11,7 @@ const ITEMS = [
   },
   { href: "/admin/calls", label: "통화 기록", icon: "M4 6h16M4 12h16M4 18h10" },
   { href: "/admin/status", label: "서비스 상태", icon: "M22 12h-4l-3 9L9 3l-3 9H2" },
+  { href: "/admin/line", label: "LINE 발송량", icon: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" },
 ] as const;
 
 export function AdminNav() {

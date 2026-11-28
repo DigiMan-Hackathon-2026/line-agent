@@ -8,6 +8,7 @@ import { getLineAgentRuntime } from "@/modules/line-agent/runtime.server";
 import { seoulDate, seoulInstant } from "@/modules/line-agent/time";
 import type { CallOutcomeKind } from "@/modules/line-agent/types";
 import { AutoRefresh } from "../auto-refresh";
+import { CallSwitchPanel } from "../switches/call-switch-panel";
 import { CarrierBadge, ResultBadge } from "./badges";
 import { duration, when } from "../format";
 
@@ -60,6 +61,8 @@ async function CallLog({ searchParams }: { searchParams: SearchParams }) {
         <h1 className="m-0 text-2xl font-bold">통화 기록</h1>
         <p className="mt-1 mb-0 text-sm text-[var(--admin-muted)]">AI가 건 전화와 그 결과입니다. 기록과 대본은 {days}일 동안 보관합니다.</p>
       </div>
+
+      <CallSwitchPanel returnTo="/admin/calls" />
 
       {live.length > 0 && (
         <section className="admin-card border-[var(--admin-primary)] p-4" aria-labelledby="live-title">

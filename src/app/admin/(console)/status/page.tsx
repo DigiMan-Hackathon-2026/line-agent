@@ -69,6 +69,7 @@ async function StatusView() {
     ["클리닉 사진 인식", env.ANSIM_CLINIC_VISION === "on" ? "켜짐" : "꺼짐"],
     ["약 사진 인식", env.ANSIM_KUSURI_OCR === "on" ? "켜짐" : "꺼짐"],
     ["카드 형식", env.ANSIM_CARD_STYLE === "flex" ? "Flex 카드" : "텍스트"],
+    ["AI 전화 스위치", runtime.callSwitch.stopped ? "꺼짐" : "켜짐"],
     ["하루 통화 한도", `전체 ${runtime.config.callLimits.perDay}통 · 1인 ${runtime.config.callLimits.perRequesterPerDay}통`],
   ];
 
