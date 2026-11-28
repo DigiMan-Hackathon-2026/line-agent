@@ -5,7 +5,17 @@ import { SwitchForm } from "./switch-form";
 /** The emergency stop for AI calls, with who-knows-why history. Render only after requireAdmin(). */
 export async function CallSwitchPanel({ returnTo }: { returnTo: string }) {
   const runtime = getLineAgentRuntime();
-  const history = await runtime.switches.history("ai_calls", 5);
+  const history = await runtime.switches.history("ai_calls", 5).catch(() => null);
+  if (!history) {
+    return (
+      <section aria-labelledby="switch-title" className="admin-card p-4">
+        <h2 id="switch-title" className="m-0 text-base font-bold">AI 전화 전체 스위치</h2>
+        <p role="alert" className="m-0 mt-1 text-sm font-semibold text-[var(--admin-danger)]">
+          스위치 상태를 읽지 못했습니다. DB에 마이그레이션 0012(admin_switch_events)가 적용됐는지 확인하세요.
+        </p>
+      </section>
+    );
+  }
   const current = history[0] ?? null;
   const enabled = current?.enabled ?? true;
   return (
