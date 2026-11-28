@@ -104,7 +104,7 @@ describe("phone book", () => {
     const book = new PhoneBook(store);
     const env = { "demo-shop-a": "+821000000009", "demo-shop-b": "+821000000008", "demo-shop-c": "+821000000007" };
 
-    expect(resolvePhone(book, env, "demo-shop-a")).toBe("+821000000009"); // not loaded yet: env as before
+    expect(resolvePhone(book, env, "demo-shop-a")).toBeNull();
     await book.refresh();
     expect(resolvePhone(book, env, "demo-shop-a")).toBe("+821000000001");
     expect(resolvePhone(book, env, "demo-shop-b")).toBeNull(); // switched off in the dashboard
@@ -112,11 +112,12 @@ describe("phone book", () => {
     expect(resolvePhone(book, env, "unknown")).toBeNull();
   });
 
-  it("keeps the last good list when a reload fails", async () => {
+  it("blocks calls during a phone book outage and resumes after a successful reload", async () => {
     const store = new MemoryCallTargetStore();
     await store.create("target0001", input({ consent: "consented", consentNote: "동의", callable: true }), now);
     const errors: unknown[] = [];
     const book = new PhoneBook(store, (error) => errors.push(error));
+    const list = store.list.bind(store);
     await book.refresh();
     store.list = async () => {
       throw new Error("database down");
@@ -124,6 +125,9 @@ describe("phone book", () => {
     await book.refresh();
     await book.refresh();
     expect(errors).toHaveLength(1);
+    expect(resolvePhone(book, { "clinic-test": "+8220000000" }, "clinic-test")).toBeNull();
+    store.list = list;
+    await book.refresh();
     expect(book.lookup("clinic-test")).toEqual({ state: "callable", phone: "+8220000000" });
   });
 });
