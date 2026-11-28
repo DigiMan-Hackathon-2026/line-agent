@@ -29,15 +29,18 @@ const liveIntervalMs = Number(process.env.VOICE_BRIDGE_LIVE_INTERVAL_MS ?? 300);
 const closingPause = Number(process.env.VOICE_BRIDGE_CLOSING_PAUSE_MS ?? 2500);
 // The AI's turn must *end* with a closing line; "감사합니다. 몇 시에 가능할까요?" is not one.
 const closingLine = /(감사합니다|다시 연락드리겠습니다)[.!。\s]*$/;
-const silenceLimit = Number(process.env.VOICE_BRIDGE_SILENCE_LIMIT_MS ?? 25000);
+const configuredSilenceLimit = Number(process.env.VOICE_BRIDGE_SILENCE_LIMIT_MS);
+const silenceLimit = Number.isFinite(configuredSilenceLimit) && configuredSilenceLimit > 0 ? configuredSilenceLimit : 25000;
+const holdRequest = /(?:^|[.!?。]\s*)(?:네[, ]+)?(?:잠시|잠깐)\s*(?:만(?:요)?|기다려\s*주세요)(?=$|[,.!?。…])/u;
 const maxQueued = 250; // ~5 s of 20 ms chunks while GPT-Live starts
 const bargeInGraceMs = Number(process.env.VOICE_BRIDGE_BARGE_IN_GRACE_MS ?? 1500);
 const turnGapMs = Number(process.env.VOICE_BRIDGE_TURN_GAP_MS ?? 1200);
 const queuedBlockGapMs = Number(process.env.VOICE_BRIDGE_QUEUED_BLOCK_GAP_MS ?? 500);
 const katSecret = process.env.KAT_WEBHOOK_SECRET?.trim() || null;
 const katRepeatEnabled = process.env.VOICE_BRIDGE_KAT_REPEAT === "on";
-const repeatInstructions = '첫 질문 직후 한 번만 "다시 말씀을 원하시면 0번을 눌러 주세요."라고 안내하고 상대의 답을 기다리세요. 질문과 안내는 짧게 말하세요.';
+const repeatInstructions = '첫 질문 직후 한 번만 "다시 말씀을 원하시면 0번을 눌러 주세요."라고 안내하세요. 질문과 안내는 짧게 말하고, 질문마다 상대의 답을 기다리세요.';
 const maxRepeatAudioBytes = 15 * 8000; // At most 15 seconds of 8 kHz PCMU per call.
+const repeatSettleMs = 120; // Give the next streamed chunk time to arrive before replaying.
 
 if (!apiKey) {
   console.error("OPENAI_API_KEY is missing. Put it in .env.local (never in chat or git).");
@@ -103,13 +106,17 @@ server.listen(port, () => log("voice_bridge.listening", { port, model: liveModel
 
 function bridgeCall(twilio, provider) {
   const startedAt = Date.now();
-  const call = { verified: false, streamSid: null, attemptId: null, token: null, live: null, ready: false, queued: [], playbackEndsAt: 0, transcript: [], lastActivity: Date.now(), closingTimer: null, finished: false, latencies: [], lastShopAt: 0, aiTurnStartedAt: 0, liveEvents: {} };
+  const call = { verified: false, streamSid: null, attemptId: null, token: null, live: null, ready: false, queued: [], playbackEndsAt: 0, transcript: [], lastActivity: Date.now(), waitingForCallee: false, closingTimer: null, finished: false, latencies: [], lastShopAt: 0, aiTurnStartedAt: 0, liveEvents: {} };
   const repeat = provider === "kat" && katRepeatEnabled
-    ? { chunks: [], bytes: 0, afterShop: false }
+    ? { chunks: [], bytes: 0, afterShop: false, timer: null, playbackEndsAt: 0 }
     : null;
-  const silenceTimer = setInterval(() => {
-    if (Date.now() - call.lastActivity > silenceLimit) finish("silence");
-  }, 1000);
+  let silenceTimer = setTimeout(checkSilence, silenceLimit);
+  function checkSilence() {
+    const limit = call.waitingForCallee ? 2 * silenceLimit : silenceLimit;
+    const remaining = Math.max(call.lastActivity, call.playbackEndsAt) + limit - Date.now();
+    if (remaining > 0) silenceTimer = setTimeout(checkSilence, remaining);
+    else void finish("silence");
+  }
 
   const sendLive = (event) => call.live?.readyState === WebSocket.OPEN && call.live.send(JSON.stringify(event));
   // Twilio wants the streamSid on every message; KAT identifies the stream by its socket.
@@ -119,6 +126,37 @@ function bridgeCall(twilio, provider) {
     call.lastActivity = now;
     sendTwilio({ event: "media", media: { payload } });
     broadcast({ type: "audio", attemptId: call.attemptId, speaker: "ai", payload });
+  }
+
+  function cancelReplay() {
+    if (!repeat?.timer) return;
+    clearTimeout(repeat.timer);
+    repeat.timer = null;
+  }
+
+  function replayWhenReady() {
+    if (!repeat) return;
+    repeat.timer = null;
+    const now = Date.now();
+    if (!repeat.chunks.length || call.finished || call.closingTimer || now < repeat.playbackEndsAt) return;
+    const wait = call.playbackEndsAt + repeatSettleMs - now;
+    if (wait > 0) {
+      repeat.timer = setTimeout(replayWhenReady, Math.ceil(wait));
+      return;
+    }
+    call.aiTurnStartedAt = now;
+    for (const { payload, bytes } of repeat.chunks) playAudio(payload, bytes, now);
+    repeat.playbackEndsAt = call.playbackEndsAt;
+    log("voice_bridge.prompt_repeated", { attempt: call.attemptId });
+  }
+
+  function finishAfterPlayback() {
+    const wait = call.playbackEndsAt + closingPause - Date.now();
+    if (wait > 0) {
+      call.closingTimer = setTimeout(finishAfterPlayback, Math.ceil(wait));
+      return;
+    }
+    void finish("closing");
   }
   // The shop's transcript lags its audio, so its deltas interleave with the AI's
   // reply. Each speaker keeps one open turn until they pause for turnGapMs;
@@ -185,10 +223,7 @@ function bridgeCall(twilio, provider) {
       if (call.ready) sendLive({ type: "session.input_audio.append", audio: message.media.payload });
       else if (call.queued.length < maxQueued) call.queued.push(message.media.payload);
     } else if (message.event === "dtmf" && message.dtmf?.digit === "0" && repeat && call.verified && !call.finished) {
-      const now = Date.now();
-      if (!repeat.chunks.length || call.closingTimer || now < call.playbackEndsAt) return;
-      for (const { payload, bytes } of repeat.chunks) playAudio(payload, bytes, now);
-      log("voice_bridge.prompt_repeated", { attempt: call.attemptId });
+      if (!repeat.timer) replayWhenReady();
     } else if (message.event === "stop") {
       finish("stream_stop");
     }
@@ -270,11 +305,16 @@ function bridgeCall(twilio, provider) {
           broadcast({ type: "clear", attemptId: call.attemptId });
           call.playbackEndsAt = now;
           if (repeat) {
+            cancelReplay();
             repeat.chunks = [];
             repeat.bytes = 0;
+            repeat.playbackEndsAt = now;
           }
         }
-        if (repeat && now >= call.playbackEndsAt) repeat.afterShop = true;
+        if (repeat && now >= call.playbackEndsAt) {
+          cancelReplay();
+          repeat.afterShop = true;
+        }
         call.lastShopAt = now;
         call.lastActivity = now;
         if (call.closingTimer) {
@@ -282,6 +322,14 @@ function bridgeCall(twilio, provider) {
           call.closingTimer = null;
         }
         add("shop", event.delta);
+        if (event.delta) {
+          const waiting = holdRequest.test(open.shop?.text.trim() ?? "");
+          if (call.waitingForCallee && !waiting) {
+            clearTimeout(silenceTimer);
+            silenceTimer = setTimeout(checkSilence, silenceLimit);
+          }
+          call.waitingForCallee = waiting;
+        }
         return;
       case "session.output_transcript.delta":
         call.lastActivity = now;
@@ -292,7 +340,8 @@ function bridgeCall(twilio, provider) {
           call.closingTimer = null;
         }
         if (closingLine.test(open.ai?.text ?? "")) {
-          call.closingTimer = setTimeout(() => finish("closing"), Math.max(0, call.playbackEndsAt - Date.now()) + closingPause);
+          cancelReplay();
+          call.closingTimer = setTimeout(finishAfterPlayback, Math.max(0, call.playbackEndsAt - Date.now()) + closingPause);
         }
         return;
       case "error":
@@ -306,7 +355,8 @@ function bridgeCall(twilio, provider) {
   async function finish(reason, failed = false) {
     if (call.finished) return;
     call.finished = true;
-    clearInterval(silenceTimer);
+    cancelReplay();
+    clearTimeout(silenceTimer);
     if (call.closingTimer) clearTimeout(call.closingTimer);
     if (liveFeed.timer) clearTimeout(liveFeed.timer);
     if (call.live?.readyState === WebSocket.OPEN) {
