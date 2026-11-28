@@ -4,10 +4,11 @@ export const MFDS_SEARCH = "https://nedrug.mfds.go.kr/searchDrug";
 export const cardColors = { forest: "#193B30", mint: "#DEEDDC", sand: "#F5EAD8", paper: "#FFFEFB", muted: "#496053" };
 
 type Card = {
-  tone: "clinic" | "drug" | "official";
-  eyebrow: string;
+  tone: "clinic" | "drug" | "official" | "guide";
+  eyebrow?: string;
   title: string;
   rows?: { label: string; value: string }[];
+  list?: string[];
   detail?: string;
   actions?: FlexButton[];
 };
@@ -17,10 +18,13 @@ function text(value: string, size: FlexText["size"], color: string, bold = false
 }
 
 export function ansimCard(card: Card, quickReply?: LineMessage["quickReply"]): LineMessage {
-  const fill = card.tone === "drug" ? cardColors.sand : cardColors.mint;
+  const fill = card.tone === "drug" ? cardColors.sand : card.tone === "guide" ? cardColors.paper : cardColors.mint;
   const header: FlexBox = {
-    type: "box", layout: "vertical", paddingAll: "16px", spacing: "sm", backgroundColor: fill,
-    contents: [text(card.eyebrow, "xs", cardColors.muted, true), text(card.title, "xl", cardColors.forest, true)],
+    type: "box", layout: "vertical", paddingAll: "14px", spacing: "xs", backgroundColor: fill,
+    contents: [
+      ...(card.eyebrow ? [text(card.eyebrow, "xs", cardColors.muted, true)] : []),
+      text(card.title.replace(" · ", "\n"), "lg", cardColors.forest, true),
+    ],
   };
   const contents: FlexComponent[] = [];
   for (const { label, value } of card.rows ?? []) {
@@ -29,6 +33,9 @@ export function ansimCard(card: Card, quickReply?: LineMessage["quickReply"]): L
       type: "box", layout: "vertical", spacing: "xs",
       contents: [text(label, "xs", cardColors.muted), text(value, "sm", cardColors.forest, true)],
     });
+  }
+  if (card.list?.length) {
+    contents.push({ type: "box", layout: "vertical", spacing: "sm", contents: card.list.map((item) => text(item, "md", cardColors.forest, true)) });
   }
   if (card.detail) {
     const characters = Array.from(card.detail);
@@ -39,8 +46,8 @@ export function ansimCard(card: Card, quickReply?: LineMessage["quickReply"]): L
   contents.push(...(card.actions ?? []));
   return {
     type: "flex",
-    altText: Array.from([card.eyebrow, card.title, card.rows?.[0]?.value].filter(Boolean).join(" · ")).slice(0, 180).join(""),
-    contents: { type: "bubble", size: "giga", header, body: { type: "box", layout: "vertical", paddingAll: "16px", spacing: "md", backgroundColor: cardColors.paper, contents } },
+    altText: Array.from([card.eyebrow, card.title, card.rows?.[0]?.value ?? card.list?.join(" ")].filter(Boolean).join(" · ")).slice(0, 180).join(""),
+    contents: { type: "bubble", size: "giga", header, body: { type: "box", layout: "vertical", paddingAll: "14px", spacing: "md", backgroundColor: cardColors.paper, contents } },
     ...(quickReply ? { quickReply } : {}),
   };
 }

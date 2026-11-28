@@ -1,5 +1,5 @@
 import type { LineGateway } from "../line-agent/line/client";
-import type { LineEvent, LineMessage } from "../line-agent/line/types";
+import type { LineAction, LineEvent, LineMessage } from "../line-agent/line/types";
 import type { AgentStore } from "../line-agent/store";
 import { ansimCard, cardColors, MFDS_SEARCH } from "./cards";
 import menu from "./menu.json";
@@ -47,24 +47,32 @@ export interface MatchingLookup {
   drug(name: string): Promise<DrugMatch | null>;
 }
 
-const photoHelp = "クリニックの広告か薬の箱かを選んでから写真を送ってください。個人情報は隠してください。\nクリニック名を添えて住所を聞いたり、箱に書かれた薬の名前と規格を添えて成分を聞いたりできます。\n\n클리닉 광고인지 약 포장인지 선택한 뒤 사진을 보내 주세요. 개인정보는 가려 주세요.\n클리닉 이름과 함께 주소를 묻거나, 포장에 적힌 약 이름과 함량으로 성분을 물어볼 수 있어요.";
-const choosePhotoFirst = "どちらの写真ですか？「広告を撮る」か「薬の箱を撮る」を選んでから、写真を送り直してください。\n어떤 사진인가요? ‘광고 찍기’ 또는 ‘약 포장 찍기’를 고른 뒤 사진을 다시 보내 주세요.";
+const photoHelp = "種類を選んでから写真を送ってください。診療所の名前や薬の名前と規格を入力して調べることもできます。\n\n사진 유형을 고른 뒤 사진을 보내 주세요. 병원 이름이나 약 이름·함량을 입력해서 조회할 수도 있어요.";
+const choosePhotoFirst = "下のボタンで種類を選んでから、写真を送り直してください。\n\n아래 버튼에서 사진 유형을 고른 뒤 사진을 다시 보내 주세요.";
 const photoActions = { clinic: menu.clinic, drug: menu.drug };
 type PhotoKind = keyof typeof photoActions;
+const photoChoice: Record<PhotoKind, Extract<LineAction, { type: "postback" }>> = {
+  clinic: { type: "postback", label: "広告写真 · 클리닉 광고", displayText: "広告写真 · 클리닉 광고", data: "ansim:photo:clinic" },
+  drug: { type: "postback", label: "薬の箱 · 약 포장", displayText: "薬の箱 · 약 포장", data: "ansim:photo:drug" },
+};
 type PendingPhoto = { kind: PhotoKind; expires: number; processing?: boolean };
 const PHOTO_SELECTION_TTL_MS = 120_000;
 type Answer = { messages: LineMessage[]; outcome: Outcome };
 const photoNotice = {
-  clinic: "広告の写真を1枚送ってください。画像は外部AIで読み取ります。個人情報が写っている部分は隠してください。\n광고 사진 한 장을 보내 주세요. 외부 AI가 사진을 읽어요. 개인정보가 보이는 부분은 가려 주세요.",
-  drug: "薬の名前が見える写真を1枚送ってください。画像はGeminiで読み取ります。処方箋や個人情報が写った写真は送らないでください。\n약 이름이 보이는 사진 한 장을 보내 주세요. Gemini가 사진을 읽어요. 처방전이나 개인정보가 보이는 사진은 보내지 마세요.",
-};
-const localPhotoNotice = {
-  clinic: "名前と住所が見える広告の写真を1枚送ってください。個人情報が写っている部分は隠してください。\n병원명과 주소가 보이는 광고 사진 한 장을 보내 주세요. 개인정보가 보이는 부분은 가려 주세요.",
-  drug: "薬の名前が見える写真を1枚送ってください。処方箋や個人情報が写った写真は送らないでください。\n약 이름이 보이는 사진 한 장을 보내 주세요. 처방전이나 개인정보가 보이는 사진은 보내지 마세요.",
+  clinic: {
+    title: "広告の写真を送る · 광고 사진 보내기",
+    detail: "クリニック名と住所が見える写真を1枚選んでください。個人情報は隠してください。\n\n병원 이름과 주소가 보이는 사진 한 장을 골라 주세요. 개인정보는 가려 주세요.",
+    external: "画像は外部AIで読み取ります。\n외부 AI가 사진을 읽어요.",
+  },
+  drug: {
+    title: "薬の箱の写真を送る · 약 포장 사진 보내기",
+    detail: "薬の名前が見える写真を1枚選んでください。処方箋や個人情報の写った写真は送らないでください。\n\n약 이름이 보이는 사진 한 장을 골라 주세요. 처방전이나 개인정보가 보이는 사진은 보내지 마세요.",
+    external: "画像はGeminiで読み取ります。\nGemini가 사진을 읽어요.",
+  },
 };
 const retry = "名前・支店名、または薬の名前が見える写真をもう一度送ってください。\n이름과 지점명 또는 약 이름이 보이는 사진을 다시 보내 주세요.";
 const drugPhotoRetry = "薬の名前を読み取れませんでした。名前がはっきり見える写真を送ってください。\n약 이름을 읽지 못했어요. 이름이 잘 보이도록 다시 찍어 주세요.";
-const drugPhotoSource = "韓国の食品医薬品安全処（MFDS）の公式サイトで製品名を検索すると、成分や承認情報を確認できます。\n식품의약품안전처의 공식 사이트 ‘의약품안전나라’에서 제품명으로 검색하면 성분과 허가 정보를 확인할 수 있어요.";
+const drugPhotoSource = "公式サイトで製品名を検索すると、成分や承認情報が確認できます。\n\n공식 사이트 ‘의약품안전나라’에서 제품명으로 검색하면 성분과 허가 정보를 확인할 수 있어요.";
 const drugRetry = "公式情報を調べるには、箱に書かれた名前と規格を「!薬 名前 規格」の形で送ってください。\n공식 정보를 조회하려면 포장에 적힌 이름과 함량을 ‘!약 이름 함량’ 형식으로 보내 주세요.";
 const unavailable = "公式情報を読み込めませんでした。少し待ってからもう一度お試しください。\n공식 정보를 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.";
 const drugForm = /[가-힣]{2,}\s*(?:서방정|장용정|캡슐|캅셀|시럽|연고|크림|현탁액|과립|정)(?:\s*\d+(?:\.\d+)?\s*(?:밀리그램|밀리그람|mg|mcg|ml|밀리리터|g|그램|그람|%))?/giu;
@@ -143,13 +151,13 @@ function drugPhotoAnswer(readings: DrugPhotoReading[], flex = false): Answer {
     read: "", candidate: "（候補 · 이름 후보）", partial: "（名前の一部のみ読み取り · 이름 일부만 읽음）",
   };
   const list = [...names.values()].slice(0, MAX_DRUG_PHOTO_NAMES)
-    .map(({ name, status }) => `・${name}${suffix[status]}`).join("\n");
+    .map(({ name, status }) => `・${name}${suffix[status]}`);
   const compare = "パッケージに書かれた名前と見比べてください。\n포장에 적힌 이름과 비교해 주세요.";
   if (flex) return {
     messages: [
       ansimCard({
-        tone: "drug", eyebrow: "薬の写真 · 약 포장 사진", title: "読み取った薬の名前 · 사진에서 읽은 약 이름",
-        rows: [{ label: "写真の読み取り結果 · 사진 인식 결과", value: list }], detail: compare,
+        tone: "drug", title: "読み取った薬の名前 · 사진에서 읽은 약 이름",
+        list, detail: compare,
       }),
       ansimCard({
         tone: "official", eyebrow: "公的な情報源 · 공식 출처", title: "食品医薬品安全処 · 식품의약품안전처",
@@ -162,8 +170,8 @@ function drugPhotoAnswer(readings: DrugPhotoReading[], flex = false): Answer {
   };
   return {
     messages: [
-      message(`写真から読み取った薬の名前 · 사진에서 읽은 약 이름\n\n${list}\n\n${compare}`),
-      message(`公的な情報源 · 공식 출처\n\n${drugPhotoSource}\n\n${MFDS_SEARCH}`),
+      message(`写真から読み取った薬の名前 · 사진에서 읽은 약 이름\n\n${list.join("\n")}\n\n${compare}`),
+      message(`食品医薬品安全処 · 식품의약품안전처\n\n${drugPhotoSource}\n\n${MFDS_SEARCH}`),
     ],
     outcome: "ok",
   };
@@ -302,16 +310,40 @@ export class AnsimAgent {
 
   constructor(private readonly options: Options) {}
 
-  private photoHelp(text = photoHelp): LineMessage {
-    const items = (["clinic", "drug"] as const)
-      .map((kind) => ({ type: "action" as const, action: {
-        type: "message" as const, label: `${photoActions[kind].ja} · ${photoActions[kind].ko}`, text: photoActions[kind].text,
-      } }));
-    return { type: "text", text, quickReply: { items } };
+  private photoHelp(resend = false): LineMessage {
+    const title = resend ? "どちらの写真ですか？ · 어떤 사진인가요?"
+      : "何を調べますか？ · 무엇을 확인할까요?";
+    const detail = resend ? choosePhotoFirst : photoHelp;
+    if (this.options.flexCards) return ansimCard({
+      tone: "guide", title, detail,
+      actions: [
+        { type: "button", style: "secondary", color: cardColors.mint, action: photoChoice.clinic },
+        { type: "button", style: "secondary", color: cardColors.sand, action: photoChoice.drug },
+      ],
+    });
+    const items = Object.values(photoChoice).map((action) => ({ type: "action" as const, action }));
+    return { type: "text", text: `${title}\n\n${detail}`, quickReply: { items } };
+  }
+
+  private requestPhoto(kind: PhotoKind): LineMessage {
+    const { title, detail, external } = photoNotice[kind];
+    const reader = kind === "clinic" ? this.options.clinicPhoto : this.options.drugPhoto;
+    const instructions = reader ? `${detail}\n\n${external}` : detail;
+    const quickReply = { items: [{
+      type: "action" as const, action: { type: "cameraRoll" as const, label: "写真を選ぶ · 사진 고르기" },
+    }] };
+    return this.options.flexCards
+      ? ansimCard({ tone: kind, title, detail: instructions }, quickReply)
+      : { type: "text", text: `${title}\n\n${instructions}`, quickReply };
   }
 
   async handleEvent(event: LineEvent) {
-    if (event.source.type !== "user" || (event.type !== "message" && event.type !== "follow")) return;
+    if (event.source.type !== "user" || (event.type !== "message" && event.type !== "follow" && event.type !== "postback")) return;
+    const text = event.type === "message" && event.message.type === "text" ? event.message.text.trim() : "";
+    const data = event.type === "postback" ? event.postback.data : null;
+    const choice = text === photoActions.clinic.text || data === photoChoice.clinic.data ? "clinic"
+      : text === photoActions.drug.text || data === photoChoice.drug.data ? "drug" : null;
+    if (event.type === "postback" && !choice) return;
     const trace = new Trace(this.options.report);
     const start = performance.now();
     trace.mark("received", "ok");
@@ -322,12 +354,9 @@ export class AnsimAgent {
         outcome = "duplicate";
         return;
       }
-      const text = event.type === "message" && event.message.type === "text" ? event.message.text.trim() : "";
       const query = textLookup(text);
       const photoId = event.type === "message" && event.message.type === "image" ? event.message.id : null;
       const user = event.source.userId;
-      const choice = text === photoActions.clinic.text ? "clinic"
-        : text === photoActions.drug.text ? "drug" : null;
       const pending = this.pendingPhotos.get(user);
       const now = Date.now();
       const kind = pending && !pending.processing && pending.expires > now ? pending.kind : null;
@@ -342,15 +371,13 @@ export class AnsimAgent {
         }
         const selection: PendingPhoto = { kind: choice, expires: now + PHOTO_SELECTION_TTL_MS, processing: true };
         this.pendingPhotos.set(user, selection);
-        const reader = choice === "clinic" ? this.options.clinicPhoto : this.options.drugPhoto;
-        const notice = (reader ? photoNotice : localPhotoNotice)[choice];
-        await trace.step("reply", () => this.options.line.reply(event.replyToken, [message(notice, true)]));
+        await trace.step("reply", () => this.options.line.reply(event.replyToken, [this.requestPhoto(choice)]));
         selection.expires = Date.now() + PHOTO_SELECTION_TTL_MS;
         selection.processing = false;
         outcome = "help";
         return;
       } else if (photoId && !kind) {
-        answer = { messages: [this.photoHelp(choosePhotoFirst)], outcome: "help" };
+        answer = { messages: [this.photoHelp(true)], outcome: "help" };
       } else if (photoId || query) {
         void this.options.line.showLoading?.(user, 30);
         answer = await this.answer(photoId, query, trace, kind)

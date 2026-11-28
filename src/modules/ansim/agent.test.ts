@@ -284,21 +284,34 @@ describe("찍으면 안심 LINE flow", () => {
     const loadImage = vi.fn(async () => Buffer.from("image"));
     const drugPhoto = vi.fn(async () => [{ name: "타이레놀정" }]);
     const clinicPhoto = vi.fn(async () => ({ candidates: [clinic], confirmed: clinic }));
-    const { agent, line, readImage, events } = setup(null, null, { loadImage, clinicPhoto, drugPhoto });
+    const { agent, line, readImage, events } = setup(null, null, { loadImage, clinicPhoto, drugPhoto, flexCards: true });
     await agent.handleEvent(image("direct-photo"));
     expect(loadImage).not.toHaveBeenCalled();
     expect(clinicPhoto).not.toHaveBeenCalled();
     expect(drugPhoto).not.toHaveBeenCalled();
     expect(readImage).not.toHaveBeenCalled();
     expect(line.sent).toHaveLength(1);
-    expect(line.sent[0].message).toMatchObject({
-      type: "text", text: expect.stringContaining("사진을 다시 보내 주세요"),
-      quickReply: { items: [
-        { action: { type: "message", text: menu.clinic.text } },
-        { action: { type: "message", text: menu.drug.text } },
-      ] },
-    });
+    const prompt = line.sent[0].message;
+    expect(prompt).toMatchObject({ type: "flex", altText: expect.stringContaining("어떤 사진인가요") });
+    expect(JSON.stringify(prompt)).toContain("사진을 다시 보내 주세요");
+    const actions = prompt.type === "flex" && prompt.contents.type === "bubble"
+      ? prompt.contents.body.contents.filter((component) => component.type === "button").map(({ action }) => action)
+      : [];
+    expect(actions).toEqual([
+      expect.objectContaining({ type: "postback", data: "ansim:photo:clinic" }),
+      expect.objectContaining({ type: "postback", data: "ansim:photo:drug" }),
+    ]);
     expect(events.map(({ stage }) => stage)).toEqual(["received", "deduplication", "reply", "total"]);
+    await agent.handleEvent({ ...image("drug-button"), type: "postback", postback: { data: "ansim:photo:drug" } });
+    expect(line.sent.at(-1)?.message).toMatchObject({
+      type: "flex", altText: expect.stringContaining("약 포장 사진 보내기"),
+      quickReply: { items: [{ action: { type: "cameraRoll", label: "写真を選ぶ · 사진 고르기" } }] },
+    });
+    expect(JSON.stringify(line.sent.at(-1)?.message)).toContain("Gemini가 사진을 읽어요");
+    expect(loadImage).not.toHaveBeenCalled();
+    await agent.handleEvent(image("drug-after-button"));
+    expect(drugPhoto).toHaveBeenCalledExactlyOnceWith(Buffer.from("image"));
+    expect(readImage).not.toHaveBeenCalled();
   });
 
   it("waits for the external processing notice before accepting an image for the selected mode", async () => {
@@ -399,7 +412,7 @@ describe("찍으면 안심 LINE flow", () => {
     expect(match.mock.calls).toEqual([[["타이레놀정 500mg"]], [["타이레놀정500밀리그람"]]]);
     expect(info).toHaveBeenCalledTimes(2);
     expect(output()).toContain("의약품 공식 정보");
-    expect(output()).toContain("클리닉 광고인지 약 포장인지 선택한 뒤 사진을 보내 주세요");
+    expect(output()).toContain("사진 유형을 고른 뒤 사진을 보내 주세요");
   });
 
   it("requires the full clinic building number", async () => {
