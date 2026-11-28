@@ -15,6 +15,14 @@ LINE 1:1 채팅에서 클리닉 광고와 한국 약 포장 정보를 확인한�
 clang -fmodules -framework Foundation -framework Vision scripts/ansim/vision-ocr.m -o /tmp/ansim-vision-ocr
 ```
 
+### 카드와 메뉴 미리보기
+
+`ANSIM_SIMULATOR=photos`로 실행하고 `/dev/line-agent`를 열면 `광고 찍기`, `약 포장 찍기`, `사용법`과 한·일 Flex 카드를 확인할 수 있다. 클리닉 후보의 주소 확인 버튼은 선택한 지점의 이름과 주소를 다시 조회한다. 약품 사진에는 읽은 이름과 식약처 검색 카드가 각각 표시된다.
+
+메뉴 이미지만 렌더링하려면 `node scripts/line/setup-rich-menu.mjs --dry-run menu.png`를 실행한다. LINE 웹훅에서 Flex 응답을 사용하려면 배포 환경에 `ANSIM_CARD_STYLE=flex`가 필요하다. LINE 채팅 하단에 메뉴를 띄우려면 해당 공식 계정에서 메뉴를 별도로 등록해야 한다.
+
+서비스 이름은 [브랜드 설정](../src/modules/ansim/branding.json)의 `ja`(일본어)와 `ko`(한국어)에서 관리한다. 웹 홈, 브라우저 제목, 로컬 시뮬레이터, 새로 만드는 LINE 메뉴의 채팅 바가 이 값을 읽는다. 두 이름을 합친 문구가 LINE의 14자 제한을 넘으면 채팅 바에는 `メニュー · 메뉴`를 표시한다. LINE 공식 계정의 프로필 표시 이름은 공식 계정 관리자에서 변경한다.
+
 ## 확인 시나리오
 
 텍스트로는 `홍대아이디의원 주소 알려줘` 또는 `타이레놀정 500mg 성분이 뭐야?`처럼 이름을 포함해 물을 수 있다. 조회 명령어는 한국어 `!클리닉`·`!약`, 일본어 `!クリニック`·`!薬`이다.

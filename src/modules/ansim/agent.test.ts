@@ -23,7 +23,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto">) {
+  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards">) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -48,6 +48,44 @@ function textEvent(id: string, text: string): LineEvent {
 }
 
 describe("찍으면 안심 LINE flow", () => {
+  it("offers clinic address confirmation before the official Flex card", async () => {
+    const remoteClinic = { ...clinic, name: "별도예시의원", aliases: [] };
+    const clinicLookup = vi.fn(async () => ({ candidates: [remoteClinic], confirmed: remoteClinic }));
+    const { agent, line } = setup(null, clinicLookup, {
+      flexCards: true, loadImage: async () => Buffer.from("image"), clinicPhoto: clinicLookup,
+    });
+    await agent.handleEvent(textEvent("clinic-mode", "クリニック広告の写真を確認 · 클리닉 광고 사진 확인"));
+    await agent.handleEvent(image("clinic-photo"));
+    const candidate = line.sent.at(-1)?.message;
+    expect(candidate).toMatchObject({ type: "flex", altText: expect.stringContaining("이 주소인가요?") });
+    const action = candidate?.type === "flex" && candidate.contents.type === "bubble"
+      ? candidate.contents.body?.contents.find((component) => component.type === "button")?.action : null;
+    expect(action).toMatchObject({ type: "message", text: `!클리닉 ${remoteClinic.name} ${remoteClinic.address}` });
+    expect(clinicLookup).toHaveBeenCalledTimes(1);
+    if (action && action.type === "message") await agent.handleEvent(textEvent("address-confirmed", action.text));
+    expect(clinicLookup).toHaveBeenCalledTimes(2);
+    expect(line.sent.at(-2)?.message).toMatchObject({ type: "flex", altText: expect.stringContaining("클리닉 공식 정보") });
+  });
+
+  it("sends a separate MFDS Flex card after a drug photo without fetching official product details", async () => {
+    const { agent, line, match, info } = setup(null, null, {
+      flexCards: true, loadImage: async () => Buffer.from("image"),
+      drugPhoto: async () => [{ name: "타이레놀정500mg" }, { name: "가스모틴정5mg" }],
+    });
+    await agent.handleEvent(textEvent("drug-mode", "薬の箱の写真を確認 · 약 포장 사진 확인"));
+    const before = line.sent.length;
+    await agent.handleEvent(image("drug-photo"));
+    const reply = line.sent.slice(before).map(({ message }) => message);
+    expect(reply).toHaveLength(2);
+    expect(reply[0]).toMatchObject({ type: "flex", altText: expect.stringContaining("타이레놀정") });
+    expect(JSON.stringify(reply[0])).toContain("가스모틴정");
+    expect(JSON.stringify(reply[0])).not.toMatch(/500mg|5mg/);
+    expect(reply[1]).toMatchObject({ type: "flex", altText: expect.stringContaining("식품의약품안전처") });
+    expect(JSON.stringify(reply[1])).toContain("https://nedrug.mfds.go.kr/searchDrug");
+    expect(match).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
+  });
+
   it("sends only the selected photo type to a team reader and keeps clinic results provisional", async () => {
     const bytes = Buffer.from("image");
     const clinicPhoto = vi.fn(async () => ({ candidates: [clinic], confirmed: clinic }));

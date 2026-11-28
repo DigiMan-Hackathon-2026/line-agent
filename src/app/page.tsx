@@ -1,11 +1,12 @@
 import { pickLocale } from "@/lib/locale";
 import { getRequestLocale } from "@/lib/locale.server";
+import branding from "@/modules/ansim/branding.json";
 
 export default async function Home() {
   const locale = await getRequestLocale();
   return (
     <main className="mx-auto grid min-h-dvh max-w-lg content-center gap-3 px-6">
-      <h1 className="text-3xl font-bold">{pickLocale(locale, "撮って確認", "찍으면 안심")}</h1>
+      <h1 className="text-3xl font-bold">{pickLocale(locale, branding.ja, branding.ko)}</h1>
       <p className="leading-relaxed">
         {pickLocale(
           locale,

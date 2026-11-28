@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { LocaleProvider } from "@/components/locale-provider";
 import { pickLocale } from "@/lib/locale";
 import { getRequestLocale } from "@/lib/locale.server";
+import branding from "@/modules/ansim/branding.json";
 import "./globals.css";
 
 // Every page reads the visitor's locale cookie before rendering.
@@ -10,7 +11,7 @@ export const instant = false;
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getRequestLocale();
-  const brandName = pickLocale(locale, "撮って確認", "찍으면 안심");
+  const brandName = pickLocale(locale, branding.ja, branding.ko);
   return {
     title: {
       default: brandName,

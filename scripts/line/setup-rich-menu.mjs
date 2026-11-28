@@ -6,32 +6,46 @@
 //
 // Needs LINE_CHANNEL_ACCESS_TOKEN (never paste it in chat). The buttons send
 // plain text the agent already understands, so no extra server code is needed.
+import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
 const WIDTH = 2500;
 const HEIGHT = 843;
-// 「写真を送る」 sends text: LINE opens the photo picker only from quick replies,
-// so the agent answers it with 「写真を選ぶ」「撮影する」 buttons.
-const buttons = [
-  { ja: "使い方", ko: "사용법", text: "使い方" },
-  { ja: "写真を送る", ko: "사진 보내기", text: "写真を送る" },
-];
+const branding = JSON.parse(readFileSync(new URL("../../src/modules/ansim/branding.json", import.meta.url), "utf8"));
+const brandLabel = `${branding.ja} · ${branding.ko}`;
+const chatBarText = brandLabel.length <= 14 ? brandLabel : "メニュー · 메뉴";
+// Photo menu entries send a message and the agent returns the LINE photo picker.
+const buttons = Object.values(JSON.parse(readFileSync(new URL("../../src/modules/ansim/menu.json", import.meta.url), "utf8")));
 
 async function renderImage() {
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } });
-  const cells = buttons
-    .map(
-      (button, i) => `<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;${i ? "border-left:6px solid #d8ccad;" : ""}">
-        <div style="font-size:86px;font-weight:700;color:#ffffff">${button.ja}</div>
-        <div style="font-size:64px;color:#d8ccad">${button.ko}</div>
-      </div>`,
-    )
-    .join("");
-  await page.setContent(`<html><body style="margin:0"><div style="width:${WIDTH}px;height:${HEIGHT}px;display:flex;background:#455f54;font-family:'Hiragino Sans','Apple SD Gothic Neo',sans-serif">${cells}</div></body></html>`);
-  const png = await page.screenshot({ type: "png" });
-  await browser.close();
-  return png;
+  const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } });
+    const cells = buttons.map((button) => `<div class="cell ${button.icon}">
+      <div class="icon" aria-hidden="true">${button.icon === "help" ? "?" : ""}</div>
+      <div lang="ja" class="ja">${button.ja}</div>
+      <div lang="ko" class="ko">${button.ko}</div>
+    </div>`).join("");
+    await page.setContent(`<html><head><meta charset="utf-8"><style>
+      *{box-sizing:border-box}
+      body{margin:0;color:#193b30;font-family:'Noto Sans CJK JP','Yu Gothic','Meiryo',sans-serif}
+      [lang=ko]{font-family:'Noto Sans CJK KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif}
+      main{width:${WIDTH}px;height:${HEIGHT}px;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:#d7e3da}
+      .cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px}
+      .camera{background:#deeddc}.pill{background:#f5ead8}.help{background:#fffefb}
+      .icon{position:relative;display:grid;place-items:center;width:124px;height:124px;border:9px solid currentColor;margin-bottom:25px}
+      .camera .icon{width:142px;height:99px;border-radius:20px}
+      .camera .icon::after{content:'';width:48px;height:48px;border:8px solid currentColor;border-radius:50%}
+      .pill .icon{width:146px;height:78px;border-radius:99px;transform:rotate(-45deg)}
+      .pill .icon::after{content:'';width:8px;height:100%;background:currentColor}
+      .help .icon{border-radius:50%;font-weight:800;font-size:72px}
+      .ja{font-weight:800;font-size:78px}.ko{font-size:62px;font-weight:500}
+    </style></head><body><main>${cells}</main></body></html>`);
+    await page.evaluate(() => document.fonts.ready);
+    return await page.screenshot({ type: "png" });
+  } finally {
+    await browser.close();
+  }
 }
 
 async function api(path, init, base = "https://api.line.me") {
@@ -50,9 +64,8 @@ const image = await renderImage();
 if (dryRun) {
   const out = process.argv[process.argv.indexOf("--dry-run") + 1];
   if (!out) throw new Error("Usage: --dry-run <out.png>");
-  const { writeFileSync } = await import("node:fs");
   writeFileSync(out, image);
-  console.log(`Rendered ${out} (${image.length} bytes)`);
+  console.log(`Rendered ${out} (${image.length} bytes), chat bar: ${chatBarText}`);
   process.exit(0);
 }
 
@@ -69,7 +82,7 @@ const { richMenuId } = await api("/v2/bot/richmenu", {
     size: { width: WIDTH, height: HEIGHT },
     selected: true,
     name: "ansim-main",
-    chatBarText: "メニュー · 메뉴",
+    chatBarText,
     areas: buttons.map((button, i) => ({
       bounds: { x: i * cellWidth, y: 0, width: i === buttons.length - 1 ? WIDTH - i * cellWidth : cellWidth, height: HEIGHT },
       action: { type: "message", label: button.ja, text: button.text },

@@ -159,8 +159,9 @@ function createRuntime(): LineAgentRuntime {
   });
   const runtime: LineAgentRuntime = {
     config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, attemptToken,
-    lineEvents: new AnsimAgent({ ...ansimOptions(realLine, loadLineImage), report }),
-    simulatorEvents: process.env.ANSIM_SIMULATOR === "photos" ? new AnsimAgent(ansimOptions(simulatorLine, loadSimulatorImage)) : simulator,
+    lineEvents: new AnsimAgent({ ...ansimOptions(realLine, loadLineImage), flexCards: process.env.ANSIM_CARD_STYLE === "flex", report }),
+    simulatorEvents: process.env.ANSIM_SIMULATOR === "photos"
+      ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : simulator,
   };
   // After a booking the agent pushes "time to leave" on its own: check every 15 seconds.
   const sweepReminders = async () => {

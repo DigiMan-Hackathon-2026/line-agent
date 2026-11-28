@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import ansimMenu from "../../../modules/ansim/menu.json";
 
 type Action = { type: "postback"; label: string; data: string; displayText?: string } | { type: "uri"; label: string; uri: string } | { type: "message"; label: string; text: string } | { type: "camera" | "cameraRoll"; label: string };
 type Node = {
@@ -8,6 +9,7 @@ type Node = {
   color?: string; weight?: string; size?: string; style?: string; layout?: string; flex?: number; align?: string; spacing?: string; margin?: string;
   backgroundColor?: string; cornerRadius?: string; borderWidth?: string; borderColor?: string; height?: string; width?: string;
   paddingAll?: string; paddingTop?: string; paddingBottom?: string; paddingStart?: string; paddingEnd?: string;
+  wrap?: boolean;
 };
 type Message = { type: "text"; text: string; quickReply?: { items: { action: Action }[] } } | { type: "flex"; altText: string; contents: Node; quickReply?: { items: { action: Action }[] } };
 type Entry = { at: string; to: string; via: "reply" | "push"; message: Message };
@@ -27,7 +29,8 @@ function newSession(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
-export function LineAgentSimulator({ calls, token }: { calls: string; token: string | null }) {
+export function LineAgentSimulator({ calls, token, photoTitle }: { calls: string; token: string | null; photoTitle: string | null }) {
+  const photos = photoTitle !== null;
   // One conversation per tab; ?s=… in the URL keeps it across reloads.
   const [session] = useState(() => {
     if (typeof window === "undefined") return "";
@@ -49,7 +52,7 @@ export function LineAgentSimulator({ calls, token }: { calls: string; token: str
   const [entries, setEntries] = useState<Entry[]>([]);
   const [callLog, setCallLog] = useState<CallLog[]>([]);
   const [mine, setMine] = useState<Mine[]>([]);
-  const [draft, setDraft] = useState(examples[0].text);
+  const [draft, setDraft] = useState(photos ? "" : examples[0].text);
   const [busy, setBusy] = useState(false);
   const bottom = useRef<HTMLDivElement | null>(null);
 
@@ -116,15 +119,17 @@ export function LineAgentSimulator({ calls, token }: { calls: string; token: str
     ...entries.map((entry) => ({ at: entry.at, kind: "bot" as const, entry })),
     ...mine.filter((item) => (group ? true : item.user === user)).map((item) => ({ at: item.at, kind: "me" as const, item })),
   ].sort((a, b) => a.at.localeCompare(b.at));
-  const lastQuick = [...entries].reverse().find((entry) => entry.message.quickReply)?.message.quickReply;
+  const lastQuick = photos ? entries.at(-1)?.message.quickReply
+    : entries.findLast((entry) => entry.message.quickReply)?.message.quickReply;
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col bg-[#8cabd9]/30">
-      <header className="sticky top-0 z-10 space-y-2 bg-[#455f54] p-3 text-white">
-        <h1 className="text-base font-bold">LINE 秘書シミュレーター · LINE 비서 시뮬레이터</h1>
+    <main className={`mx-auto flex max-w-md flex-col ${photos ? "h-dvh bg-[#E9EFE7]" : "min-h-screen bg-[#8cabd9]/30"}`}>
+      <header className={`sticky top-0 z-10 space-y-2 p-3 text-white ${photos ? "bg-[#193b30]" : "bg-[#455f54]"}`}>
+        <h1 className="text-base font-bold">{photoTitle ?? "LINE 秘書シミュレーター · LINE 비서 시뮬레이터"}</h1>
         <p className="text-xs opacity-90">
           <a href="/dev/line-agent" className="underline">新しい会話 · 새 대화</a>
         </p>
+        {!photos && <>
         <p className="text-xs opacity-90">電話: {calls === "simulator" ? "台本どおりのテスト店（実際には電話しません）" : calls === "twilio" || calls === "kat" ? "実際に発信（許可された番号のみ）" : "オフ"}</p>
         <div className="flex flex-wrap gap-2 text-xs">
           <label className="flex items-center gap-1">
@@ -136,9 +141,10 @@ export function LineAgentSimulator({ calls, token }: { calls: string; token: str
             </button>
           ))}
         </div>
+        </>}
       </header>
       {callLog.length > 0 && <CallLogPanel calls={callLog} />}
-      <section className="flex-1 space-y-3 p-3" aria-live="polite">
+      <section className={`flex-1 space-y-3 p-3 ${photos ? "min-h-0 overflow-y-auto" : ""}`} aria-live="polite">
         {timeline.map((item, index) =>
           item.kind === "me" ? (
             <div key={`me-${index}`} className="ml-auto max-w-[80%] rounded-2xl bg-[#c9f2a8] px-3 py-2 text-sm text-[#282439]">
@@ -160,22 +166,35 @@ export function LineAgentSimulator({ calls, token }: { calls: string; token: str
           ))}
         </div>
       )}
-      <div className="flex gap-2 overflow-x-auto bg-white px-2 pt-2">
+      {!photos && <div className="flex gap-2 overflow-x-auto bg-white px-2 pt-2">
         {examples.map((example) => (
           <button key={example.label} type="button" onClick={() => setDraft(example.text)} className="shrink-0 rounded border border-[#a4a199] px-2 py-1 text-xs text-[#504e49]">
             {example.label}
           </button>
         ))}
-      </div>
-      <form onSubmit={submit} className="sticky bottom-0 flex gap-2 bg-white p-2">
-        <label className="sr-only" htmlFor="draft">メッセージ</label>
+      </div>}
+      <div className={photos ? "shrink-0" : "sticky bottom-0"}>
+      <form onSubmit={submit} className="flex gap-2 bg-white p-2">
+        <label className="sr-only" htmlFor="draft">メッセージ · 메시지</label>
         <input id="draft" value={draft} onChange={(event) => setDraft(event.target.value)} className="min-w-0 flex-1 rounded border border-[#a4a199] px-2 py-2 text-sm" />
         <label className="flex cursor-pointer items-center rounded border border-[#a4a199] px-2 text-xs">
-          画像
+          {photos ? "画像 · 사진" : "画像"}
           <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) void sendImage(file); event.target.value = ""; }} />
         </label>
-        <button type="submit" disabled={busy} className="rounded bg-[#455f54] px-3 text-sm text-white">送信</button>
+        <button type="submit" disabled={busy} className="rounded bg-[#193b30] px-3 text-sm text-white">{photos ? "送信 · 전송" : "送信"}</button>
       </form>
+      {photos && <nav aria-label="メニュー · 메뉴" className="grid grid-cols-3 gap-px bg-[#D7E3DA] text-[#193b30]">
+        {Object.values(ansimMenu).map((entry) => (
+          <button key={entry.icon} type="button" disabled={busy} onClick={() => onAction({ type: "message", label: entry.label, text: entry.text })} className={`flex min-h-20 flex-col items-center justify-center gap-1 px-1 py-2 text-xs ${entry.icon === "camera" ? "bg-[#DEEDDC]" : entry.icon === "pill" ? "bg-[#F5EAD8]" : "bg-[#FFFEFB]"}`}>
+            <span aria-hidden="true" className={`relative mb-1 grid h-5 w-5 place-items-center border-2 border-current ${entry.icon === "camera" ? "h-4 w-6 rounded" : entry.icon === "pill" ? "h-3.5 w-6 -rotate-45 rounded-full" : "rounded-full text-[10px]"}`}>
+              {entry.icon === "camera" ? <span className="h-2 w-2 rounded-full border-2 border-current" /> : entry.icon === "pill" ? <span className="h-full w-px bg-current" /> : "?"}
+            </span>
+            <span lang="ja" className="font-bold">{entry.ja}</span>
+            <span lang="ko">{entry.ko}</span>
+          </button>
+        ))}
+      </nav>}
+      </div>
     </main>
   );
 }
@@ -188,7 +207,7 @@ function BotMessage({ message, onAction }: { message: Message; onAction: (action
   return (
     <div className="flex gap-2 overflow-x-auto pb-1" aria-label={message.altText}>
       {bubbles.map((bubble, index) => (
-        <div key={index} className="w-64 shrink-0 overflow-hidden rounded-2xl bg-white text-sm">
+        <div key={index} className={`${bubble.size === "giga" ? "w-[min(100%,22rem)]" : "w-64"} shrink-0 overflow-hidden rounded-2xl bg-white text-sm`}>
           {[bubble.header, bubble.hero, bubble.body, bubble.footer].map((part, i) =>
             part?.type === "image" && part.url ? (
               // eslint-disable-next-line @next/next/no-img-element -- mirrors LINE's remote hero image
@@ -213,15 +232,18 @@ function FlexNode({ node, onAction }: { node: Node; onAction: (action: Action) =
   if (node.type === "text") {
     const spans = Array.isArray(node.contents) ? node.contents : null;
     return (
-      <p style={{ color: node.color ?? "#504e49", fontWeight: node.weight === "bold" ? 700 : 400, fontSize: textSizes[node.size ?? "md"], textAlign: (node.align === "end" ? "right" : node.align === "center" ? "center" : "left"), flex: node.flex, lineHeight: 1.35 }}>
+      <p style={{ color: node.color ?? "#504e49", fontWeight: node.weight === "bold" ? 700 : 400, fontSize: textSizes[node.size ?? "md"], textAlign: (node.align === "end" ? "right" : node.align === "center" ? "center" : "left"), flex: node.flex, lineHeight: 1.45, whiteSpace: node.wrap ? "pre-wrap" : undefined, overflowWrap: "anywhere" }}>
         {spans ? spans.map((span, index) => <span key={index} style={{ color: span.color }}>{span.text}</span>) : node.text}
       </p>
     );
   }
   if (node.type === "button" && node.action) {
     const action = node.action;
+    const className = `mt-1 block w-full rounded-lg px-2 py-2 text-center text-xs ${node.style === "primary" ? "bg-[#455f54] text-white" : node.style === "secondary" ? "bg-[#dfdfdd] text-[#504e49]" : "text-[#6789ca] underline"}`;
+    const style = node.style === "primary" && node.color ? { backgroundColor: node.color } : undefined;
+    if (action.type === "uri") return <a href={action.uri} target="_blank" rel="noopener noreferrer" className={className} style={style}>{action.label}</a>;
     return (
-      <button type="button" onClick={() => onAction(action)} className={`mt-1 block w-full rounded px-2 py-1 text-xs ${node.style === "primary" ? "bg-[#455f54] text-white" : node.style === "secondary" ? "bg-[#dfdfdd] text-[#504e49]" : "text-[#6789ca] underline"}`}>
+      <button type="button" onClick={() => onAction(action)} className={className} style={style}>
         {action.label}
       </button>
     );
