@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { LineGateway } from "../line-agent/line/client";
 import type { FlexButton, LineAction, LineEvent, LineMessage } from "../line-agent/line/types";
 import type { AgentStore } from "../line-agent/store";
-import { ansimCard, cardColors, DRUG_DETAIL_LABEL, DRUG_INFO_LABEL } from "./cards";
+import { ansimCard, cardColors, DRUG_DETAIL_LABEL, DRUG_INFO_LABEL, DRUG_PURPOSE_LABEL } from "./cards";
 import { formatDrugInfo, officialDrugUrl, type DrugCandidate, type DrugInfo } from "./drug-info";
 import branding from "./branding.json";
 import menu from "./menu.json";
@@ -196,31 +196,19 @@ function drugPhotoAnswer(readings: DrugPhotoReading[]): Answer {
   };
 }
 
-const photoDrugStatus: Record<DrugChoices["status"], string> = {
-  official: "食薬処の資料 · 식약처 자료",
-  read: "規格を確認してください · 함량 확인 필요",
-  candidate: "名前の候補 · 이름 후보",
-  partial: "名前の一部のみ読み取り · 이름 일부만 읽음",
-};
-
 function drugPhotoResultCard(rows: { name: string; choice: DrugChoices }[]) {
   return ansimCard({
     tone: "drug", title: "読み取った薬の名前 · 사진에서 읽은 약 이름",
-    rows: rows.map(({ name, choice }) => {
+    list: rows.map(({ name, choice }) => {
       const step = choice.status === "official" ? "0" : choice.products.length ? "review" : "retake";
       const label = step === "0" ? "公的情報を見る · 공식 정보 보기"
         : step === "review" ? "候補を確認 · 후보 확인" : "撮り直す · 다시 찍기";
       return {
-        label: photoDrugStatus[choice.status], value: name,
-        ...(choice.status === "official" && choice.products[0] ? {
-          sourceUrl: officialDrugUrl(choice.products[0].item_seq),
-        } : {}),
-        action: {
-          type: "button", style: "link", height: "sm", color: cardColors.forest,
-          action: { type: "postback", label, data: `ansim-drug:${choice.id}:${step}` },
-        },
+        label: `・${name}`,
+        action: { type: "postback", label, data: `ansim-drug:${choice.id}:${step}` },
       };
     }),
+    detail: "薬の名前をタップすると、詳しい情報や確認方法が表示されます。\n약 이름을 누르면 상세 정보나 확인 방법을 볼 수 있어요.",
   });
 }
 
@@ -353,15 +341,20 @@ function drugMessage(info: DrugInfo, flex?: boolean, liffId?: string | null): Li
 function drugMessage(info: DrugInfo, flex = false, liffId?: string | null): LineMessage {
   const { product } = info;
   const url = officialDrugUrl(product.item_seq);
-  const { ingredients, official } = formatDrugInfo(info);
+  const { purpose, ingredients, official } = formatDrugInfo(info);
+  const purposeText = purpose ? `${purpose.ja}\n${purpose.ko}` : "";
   if (flex) return ansimCard({
     tone: "official", eyebrow: DRUG_INFO_LABEL, title: product.name,
     ...(liffId ? { titleLink: { label: DRUG_DETAIL_LABEL, uri: `https://liff.line.me/${liffId}?item=${product.item_seq}` } }
-      : { rows: [{ label: "成分 · 성분", value: ingredients }], detail: official }),
+      : { rows: [
+        ...(purpose ? [{ label: DRUG_PURPOSE_LABEL, value: purposeText }] : []),
+        { label: "成分 · 성분", value: ingredients },
+      ], detail: official }),
     actions: [{ type: "button", style: "primary", height: "sm", color: cardColors.forest,
       action: { type: "uri", label: "承認情報 · 식약처 자료", uri: url } }],
   });
-  return message(`${DRUG_INFO_LABEL}\n${product.name}\n\n成分 · 성분\n${ingredients}\n\n${official}\n\n出典 · 출처 (식약처)\n${url}`);
+  const purposeSection = purpose ? `${DRUG_PURPOSE_LABEL}\n${purposeText}\n\n` : "";
+  return message(`${DRUG_INFO_LABEL}\n${product.name}\n\n${purposeSection}成分 · 성분\n${ingredients}\n\n${official}\n\n出典 · 출처 (식약처)\n${url}`);
 }
 
 type Options = {
@@ -730,7 +723,7 @@ export class AnsimAgent {
         };
       }
       const label = photoDrugLabel(name, reading.candidates ?? []);
-      return { name: label.name, choice: drugChoices(reading, name, label.status) };
+      return { name, choice: drugChoices(reading, name, label.status) };
     }));
     const choices = rows.map(({ choice }) => choice);
     return {
