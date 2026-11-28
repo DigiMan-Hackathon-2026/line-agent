@@ -5,6 +5,7 @@ LINE에 클리닉 광고와 약 포장 사진을 보내면 심평원·식약처 
 - [찍으면 안심 실행·검증 안내](docs/ANSIM_RUNBOOK.md)
 - [KAT 음성 중계와 로컬 통화 리허설](docs/LINE_AGENT_RUNBOOK.md)
 - [관리자 대시보드 · AI 전화 번호부](docs/ADMIN_DASHBOARD.md)
+- [분산 운영 구조 · 웹훅·큐·워커·통화 서비스](docs/DISTRIBUTED_RUNTIME.md)
 - [통화 연결 검증 스파이크](spikes/call/README.md)
 
 공개 LINE 웹훅은 찍으면 안심을 실행합니다. `/dev/line-agent`와 `/dev/line-agent/console`은 로컬 리허설에 사용합니다. 이 리허설에서는 식당 예약 시나리오를 테스트 데이터로 사용합니다.
