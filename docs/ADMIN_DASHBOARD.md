@@ -2,7 +2,10 @@
 
 작성일: 2026-11-29
 
-운영자가 쓰는 웹 화면입니다. 첫 기능은 **AI 전화 번호부**(`/admin/phones`)로, KAT AI가 걸 수 있는 병원·약국·테스트 번호를 관리합니다.
+운영자가 쓰는 웹 화면입니다. 지금은 두 화면이 있습니다.
+
+- **AI 전화 번호부**(`/admin/phones`): KAT AI가 걸 수 있는 병원·약국·테스트 번호를 관리합니다.
+- **통화 기록**(`/admin/calls`): AI가 건 전화의 결과와 대본을 봅니다.
 
 ## AI 전화 번호부
 
@@ -21,6 +24,15 @@
 
 그래서 배포 비밀값에 있는 번호도 번호부에서 같은 참조 이름으로 등록해 끄면 재배포 없이 막을 수 있습니다. 번호부는 메모리에 올려 두고, 저장할 때와 30초마다 다시 읽습니다. 다른 태스크에서 바꾼 내용은 최대 30초 뒤에 반영됩니다.
 
+## 통화 기록
+
+- AI가 전화를 걸 때마다 한 줄(`admin_call_records`)을 남깁니다. 거는 중 → 신호 → 결과 순서로 바뀌고, 결과는 에이전트가 분류한 그대로입니다(예약 확정, 다른 시간 제안, 바로 방문 가능, 거절, 받지 않음, 확인 필요).
+- 연결 실패는 세 가지로 나눕니다. **연결 안 됨**은 받지 않았거나 통화 중이었던 경우, **발신 실패**는 KAT가 발신을 거절한 경우(오류 문구를 함께 남깁니다), **결과 유실**은 통화는 끝났는데 대본이 오지 않은 경우입니다. 결과 유실은 예약이 잡혔을 수 있으니 상대에게 직접 확인해야 합니다.
+- 진행 중인 통화는 목록 위에 따로 보이고, 상세 화면에서 대본이 실시간으로 늘어납니다(3~4초마다 새로고침).
+- 번호는 가려서 저장합니다. 기록과 대본은 `ADMIN_CALL_RECORD_DAYS`(기본 30일)가 지나면 매시간 지웁니다. 식당 예약 요청 데이터는 몇 시간 뒤 지워지지만 통화 기록은 이 기간 동안 남습니다.
+- 「오늘 한도」는 에이전트가 쓰는 하루 통화 한도(`LINE_AGENT_CALLS_PER_DAY`)와 같은 기준으로 셉니다. 실제 LINE 사용자의 통화만 세고 시뮬레이터 리허설은 빠집니다.
+- 기록은 통화를 방해하지 않습니다. 저장에 실패하면 `admin.call_record_failed` 로그만 남기고 통화는 그대로 진행합니다.
+
 ## 접근
 
 | 환경 | 접근 방법 |
@@ -33,7 +45,7 @@
 
 ## 배포 메모
 
-- 번호부는 `LINE_AGENT_STORE=postgres`일 때 통화를 거는 앱과 같은 DB를 씁니다. AWS에서는 KAT 통화를 거는 `operator` 컨테이너(3121)의 DB에 마이그레이션 `0010_admin_call_targets.sql`을 적용하고, 관리자 화면도 그 컨테이너로 연결해야 합니다.
-- `0010`은 `digiman_runtime` 역할에만 권한을 줍니다. 운영 DB처럼 전용 런타임 역할을 쓰면 `admin_call_targets`에 select·insert·update·delete를, `admin_call_target_changes`에 select·insert를, `admin_call_target_changes_id_seq`에 usage를 따로 줘야 합니다.
+- 번호부와 통화 기록은 `LINE_AGENT_STORE=postgres`일 때 통화를 거는 앱과 같은 DB를 씁니다. AWS에서는 KAT 통화를 거는 `operator` 컨테이너(3121)의 DB에 마이그레이션 `0010_admin_call_targets.sql`, `0011_admin_call_records.sql`을 적용하고, 관리자 화면도 그 컨테이너로 연결해야 합니다. 진행 중 통화 표시는 그 컨테이너의 메모리(통화 보드)를 읽으므로 다른 컨테이너에서는 보이지 않습니다.
+- `0010`·`0011`은 `digiman_runtime` 역할에만 권한을 줍니다. 운영 DB처럼 전용 런타임 역할을 쓰면 `admin_call_targets`·`admin_call_records`에 select·insert·update·delete를, `admin_call_target_changes`에 select·insert를, `admin_call_target_changes_id_seq`에 usage를 따로 줘야 합니다.
 - `ADMIN_ACCESS_TOKEN`은 Secrets Manager에 두고 컨테이너 비밀값으로 넣습니다.
-- 메모리 저장소(`LINE_AGENT_STORE` 미설정)에서는 재시작하면 번호부가 비고, 화면에도 그렇게 표시됩니다.
+- 메모리 저장소(`LINE_AGENT_STORE` 미설정)에서는 재시작하면 번호부와 통화 기록이 비고, 번호부 화면에 그렇게 표시됩니다.

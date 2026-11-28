@@ -5,6 +5,7 @@ import { requireAdmin } from "@/modules/admin/access.server";
 import { isMobilePhone, maskKoreanPhone } from "@/modules/admin/call-targets/phone";
 import { CONSENT_LABELS, KIND_LABELS, type CallTarget } from "@/modules/admin/call-targets/types";
 import { getLineAgentRuntime } from "@/modules/line-agent/runtime.server";
+import { when } from "../format";
 import { setCallable } from "./actions";
 
 export const metadata: Metadata = { title: "AI 전화 번호부" };
@@ -26,15 +27,6 @@ const CALL_MODES: Record<string, { label: string; tone: string }> = {
   simulator: { label: "시뮬레이터 (실제로 걸지 않음)", tone: "admin-badge-neutral" },
   off: { label: "꺼짐", tone: "admin-badge-neutral" },
 };
-
-const seoulTime = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-
-/** Seoul time as "11/29 14:05". */
-function when(iso: string | null): string {
-  if (!iso) return "";
-  const part = Object.fromEntries(seoulTime.formatToParts(new Date(iso)).map((item) => [item.type, item.value]));
-  return `${part.month}/${part.day} ${part.hour}:${part.minute}`;
-}
 
 function ConsentBadge({ target }: { target: CallTarget }) {
   const tone = target.consent === "consented" ? "admin-badge-ok" : target.consent === "revoked" ? "admin-badge-danger" : "admin-badge-warn";
@@ -153,7 +145,10 @@ async function PhoneBookView({ searchParams }: { searchParams: SearchParams }) {
                     </td>
                     <td><ConsentBadge target={target} /></td>
                     <td><CallSwitch target={target} /></td>
-                    <td className="text-right"><Link href={`/admin/phones/${target.id}`} className="admin-link text-sm">수정</Link></td>
+                    <td className="text-right whitespace-nowrap">
+                      <Link href={`/admin/calls?ref=${encodeURIComponent(target.phoneRef)}`} className="admin-link mr-3 text-sm">통화 기록</Link>
+                      <Link href={`/admin/phones/${target.id}`} className="admin-link text-sm">수정</Link>
+                    </td>
                   </tr>
                 ))}
               </tbody>
