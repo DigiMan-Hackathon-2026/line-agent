@@ -17,7 +17,7 @@ clang -fmodules -framework Foundation -framework Vision scripts/ansim/vision-ocr
 
 ### 카드와 메뉴 미리보기
 
-`ANSIM_SIMULATOR=photos`로 실행하고 `/dev/line-agent`를 열면 `광고 찍기`, `약 포장 찍기`, `사용법`과 한·일 Flex 카드를 확인할 수 있다. 클리닉 후보의 주소 확인 버튼은 선택한 지점의 이름과 주소를 다시 조회한다. 약품 사진에는 읽은 이름과 식약처 검색 카드가 각각 표시된다.
+`ANSIM_SIMULATOR=photos`로 실행하고 `/dev/line-agent`를 열면 첫 이용 안내와 `광고 찍기`, `약 포장 찍기`, `사용법`을 확인할 수 있다. 클리닉 후보의 주소 확인 버튼은 선택한 지점의 이름과 주소를 다시 조회한다. 약품 공식 정보 카드에서 제품명을 누르면 같은 카드 안에서 성분과 허가문서 정보가 펼쳐진다. 접힌 상태에서도 식약처 출처 링크를 열 수 있다. 이 펼치기 동작은 로컬 웹 시뮬레이터에 적용되며, LINE Flex는 상세 정보를 카드에 바로 표시한다.
 
 메뉴 이미지만 렌더링하려면 `node scripts/line/setup-rich-menu.mjs --dry-run menu.png`를 실행한다. LINE 웹훅에서 Flex 응답을 사용하려면 배포 환경에 `ANSIM_CARD_STYLE=flex`가 필요하다. LINE 채팅 하단에 메뉴를 띄우려면 해당 공식 계정에서 메뉴를 별도로 등록해야 한다.
 
@@ -38,6 +38,24 @@ clang -fmodules -framework Foundation -framework Vision scripts/ansim/vision-ocr
 [`deploy/aws`](../deploy/aws)의 CloudFormation 템플릿은 서울 리전에 비공개 ECR과 Fargate 태스크를 구성한다. 태스크에는 LINE 시뮬레이터, Kurin ikku, Kusuri, 매칭 모델이 함께 실행된다. 모델과 클리닉 데이터의 버전을 기록하고, 태스크 정의는 ECR 이미지 다이제스트를 사용한다. Gemini 키는 Secrets Manager에서 각 컨테이너에 주입한다.
 
 AWS 계정의 권한과 Session Manager 플러그인이 있는 기기에서 `sh deploy/aws/connect.sh <AWS프로필>`을 실행한다. 연결 중에는 `http://127.0.0.1:13161/dev/line-agent`를 열어 합성 사진으로 확인한다. 이 환경의 LINE 시뮬레이터는 응답을 기록하고, 외부 발신과 공개 LINE 웹훅은 사용하지 않는다.
+
+### AWS 운영 환경
+
+운영용 `doredore-production-network`은 CloudFront의 HTTPS 주소, 내부 로드 밸런서, 암호화된 전용 PostgreSQL을 제공한다. `doredore-production`은 LINE, Kurinikku, Kusuri, 매칭 모델, KAT 음성 중계와 운영 모니터를 실행한다. 앱 이미지는 ECR 다이제스트를 고정하고 기존 LINE 계정과 KAT 프로젝트의 자격 증명은 Secrets Manager에서 주입한다. 공개 URL로 들어오는 LINE 요청과 KAT 상태 알림은 서명을 검증한다. KAT는 발신 요청마다 AWS 중계 주소와 상태 콜백 주소를 전달받는다.
+
+데이터베이스의 관리자 자격 증명은 초기화에만 쓴다. `deploy/aws/bootstrap-production-db.mjs`로 운영 LINE과 전화 도구의 데이터베이스를 각각 초기화하고, 연결 검증 후 네트워크 스택의 `DatabaseBootstrapEnabled`를 `false`로 변경해 초기화 경로를 닫는다. 앱은 별도 실행 계정과 호스트를 확인하는 TLS 연결을 사용한다.
+
+운영 전환 전에 `node --env-file=<운영설정파일> deploy/aws/verify-production.mjs <CloudFront호스트>`로 LINE의 공식 웹훅 점검, KAT의 서명된 WebSocket 연결과 상태 콜백을 확인한다. `cutover <이전호스트>`를 추가하면 공개 LINE 웹훅을 변경한다. 공식 웹훅 검증이 실패하면 이전 주소를 복원한다. 이 검증은 실제 발신과 채팅 메시지 전송 없이 실행한다.
+
+아래 명령은 AWS 권한을 가진 운영자가 각각 다른 터미널에서 실행한다.
+
+```sh
+sh deploy/aws/connect.sh default doredore-production 13162 operator
+sh deploy/aws/connect.sh default doredore-production 18787 audio
+sh deploy/aws/connect.sh default doredore-production 13164 monitor
+```
+
+전화는 `http://127.0.0.1:13162/dev/line-agent`에서 기존 발신 허용 목록으로 운용한다. 같은 호스트의 `/dev/line-agent/console`에서 전화 상태를 확인하고, 음성 중계 연결을 열면 재생을 들을 수 있다. LINE 처리 단계와 응답 시간은 `http://127.0.0.1:13164/` 및 CloudWatch의 `/ecs/doredore-production` 로그에서 확인한다.
 
 ## 현재 데이터
 
@@ -70,7 +88,7 @@ LINE 앱에 `ANSIM_KURINIKKU_URL=http://127.0.0.1:8000`을 설정한다. Kurinik
 - 클리닉 사진을 Kurinikku Vision으로 읽으려면 Kurinikku에서 OpenRouter 또는 Gemini를 설정하고, 글자 인식기를 켠 기본 서버 `uvicorn kurinikku.api:app --host 127.0.0.1 --port 8000`을 실행한다. LINE 앱에는 `ANSIM_CLINIC_VISION=on`을 설정한다.
 - 약 포장 사진을 Kusuri OCR로 읽으려면 Kusuri에 `GEMINI_API_KEY`를 설정하고 최신 서버를 실행한다. LINE 앱에는 `ANSIM_KUSURI_OCR=on`을 설정한다.
 - LINE 1:1 또는 로컬 사진 시뮬레이터에서 도움말을 연다. `광고 사진` 또는 `약 포장 사진`을 고르고, 외부 AI 안내를 본 뒤 2분 안에 합성 사진 한 장을 보낸다. 약 사진에서 이름을 읽지 못하면 다시 보내라는 안내 후 2분 안에 같은 약품 모드에서 사진을 재전송할 수 있다. 약 사진은 개인 정보가 없는 포장 이미지를 사용한다.
-- 광고 사진은 Kurinikku의 `/v1/clinic/identify-image`에만 보낸다. 후보를 받은 뒤 주소 확인을 요청한다. 약 사진은 Kusuri의 `/v1/drug/photo`로 보내 읽힌 약 이름을 보여 준다. 잘린 이름에 이어지는 후보가 여럿이면 사진에서 읽힌 글자에 `이름 일부만 읽음`을 표시한다. 공식 정보 카드 조회는 별도의 텍스트 요청으로 처리한다.
+- 광고 사진은 Kurinikku의 `/v1/clinic/identify-image`에만 보낸다. 후보를 받은 뒤 주소 확인을 요청한다. 약 사진은 Kusuri의 `/v1/drug/photo`로 보내 읽힌 약 이름을 보여 준다. 약품 한 개를 읽었고 확인할 품목 후보가 여럿이면 포장지와 비교해서 하나를 선택하거나 같은 모드에서 다시 찍을 수 있다. 선택한 품목, 또는 사진에서 이름과 함량까지 공식 품목과 일치한 제품은 식약처 제품 링크가 있는 공식 정보 카드로 연결된다. 텍스트로 이름과 함량을 입력하는 방법도 지원한다.
 - 유형 선택 없이 첨부한 사진은 LINE에서 내려받지 않는다. 선택 카드의 `클리닉 광고` 또는 `약 포장`을 누르고, 안내 아래의 `사진 고르기`로 새로 보낸 사진만 처리한다. 선택한 팀 인식 서버를 사용할 수 없거나 결과가 비어 있을 때 로컬 OCR로 재시도한다.
 
 ### Gemini 모델 비교와 유지 결정

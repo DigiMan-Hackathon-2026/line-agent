@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { cardColors, DRUG_INFO_LABEL } from "../../../modules/ansim/cards";
 import ansimMenu from "../../../modules/ansim/menu.json";
 
 type Action = { type: "postback"; label: string; data: string; displayText?: string } | { type: "uri"; label: string; uri: string } | { type: "message"; label: string; text: string } | { type: "camera" | "cameraRoll"; label: string };
@@ -29,7 +30,7 @@ function newSession(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
-export function LineAgentSimulator({ calls, token, photoTitle }: { calls: string; token: string | null; photoTitle: string | null }) {
+export function LineAgentSimulator({ calls, token, photoTitle, welcome }: { calls: string; token: string | null; photoTitle: string | null; welcome?: Message }) {
   const photos = photoTitle !== null;
   // One conversation per tab; ?s=… in the URL keeps it across reloads.
   const [session] = useState(() => {
@@ -92,9 +93,9 @@ export function LineAgentSimulator({ calls, token, photoTitle }: { calls: string
     await send({ image }, `［画像 · 이미지］${file.name}`);
   }
 
-  async function send(payload: { text?: string; data?: string; image?: string }, shown: string) {
+  async function send(payload: { text?: string; data?: string; image?: string }, shown: string | null) {
     setBusy(true);
-    setMine((list) => [...list, { at: new Date().toISOString(), text: shown, user }]);
+    if (shown !== null) setMine((list) => [...list, { at: new Date().toISOString(), text: shown, user }]);
     const text = payload.text && group && !/ココソウル|코코서울/.test(payload.text) ? `ココソウル ${payload.text}` : payload.text;
     await fetch("/api/v1/dev/line-agent", { method: "POST", headers: { "content-type": "application/json", ...(token ? { "x-simulator-token": token } : {}) }, body: JSON.stringify({ session, user, group, ...payload, text }) });
     await refresh();
@@ -104,7 +105,10 @@ export function LineAgentSimulator({ calls, token, photoTitle }: { calls: string
   function onAction(action: Action) {
     if (action.type === "uri") window.open(action.uri, "_blank", "noopener");
     else if (action.type === "message") void send({ text: action.text }, action.text);
-    else if (action.type === "postback") void send({ data: action.data }, action.displayText ?? `［${action.label}］`);
+    else if (action.type === "postback") void send(
+      { data: action.data },
+      action.displayText ?? (photos && action.data.startsWith("ansim-drug:") ? null : `［${action.label}］`),
+    );
     else picker.current?.click(); // camera / camera roll: the image picker stands in for LINE's
   }
 
@@ -145,6 +149,7 @@ export function LineAgentSimulator({ calls, token, photoTitle }: { calls: string
       </header>
       {callLog.length > 0 && <CallLogPanel calls={callLog} />}
       <section className={`flex-1 space-y-3 p-3 ${photos ? "min-h-0 overflow-y-auto" : ""}`} aria-live="polite">
+        {photos && welcome && timeline.length === 0 && <BotMessage message={welcome} onAction={onAction} />}
         {timeline.map((item, index) =>
           item.kind === "me" ? (
             <div key={`me-${index}`} className="ml-auto max-w-[80%] rounded-2xl bg-[#c9f2a8] px-3 py-2 text-sm text-[#282439]">
@@ -152,7 +157,7 @@ export function LineAgentSimulator({ calls, token, photoTitle }: { calls: string
               {item.item.text}
             </div>
           ) : (
-            <BotMessage key={`bot-${index}`} message={item.entry.message} onAction={onAction} />
+            <BotMessage key={`bot-${index}`} message={item.entry.message} onAction={onAction} expandDrugCard={photos} />
           ),
         )}
         <div ref={bottom} />
@@ -199,11 +204,34 @@ export function LineAgentSimulator({ calls, token, photoTitle }: { calls: string
   );
 }
 
-function BotMessage({ message, onAction }: { message: Message; onAction: (action: Action) => void }) {
+function BotMessage({ message, onAction, expandDrugCard = false }: { message: Message; onAction: (action: Action) => void; expandDrugCard?: boolean }) {
   if (message.type === "text") {
     return <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-white px-3 py-2 text-sm text-[#504e49]">{message.text}</div>;
   }
   const bubbles = message.contents.type === "carousel" ? (message.contents.contents as Node[]) : [message.contents];
+  const drug = expandDrugCard && message.altText.startsWith(`${DRUG_INFO_LABEL} · `) && message.contents.type === "bubble"
+    ? message.contents : null;
+  if (drug?.header && Array.isArray(drug.body?.contents)) {
+    const sourceLinks = drug.body.contents.filter((node) => node.type === "button" && node.action?.type === "uri");
+    const details = drug.body.contents.filter((node) => !sourceLinks.includes(node));
+    return (
+      <article className="w-[min(100%,22rem)] overflow-hidden rounded-2xl text-sm" style={{ backgroundColor: cardColors.paper }}>
+        <details className="group" onToggle={(event) => {
+          if (event.currentTarget.open) event.currentTarget.scrollIntoView({ block: "start" });
+        }}>
+          <summary className="list-none cursor-pointer [&::-webkit-details-marker]:hidden focus-visible:outline-2 focus-visible:outline-offset-[-3px]">
+            <FlexNode node={drug.header} onAction={onAction} />
+            <span className="block px-4 pb-3 text-xs underline underline-offset-2" style={{ backgroundColor: drug.header.backgroundColor, color: cardColors.muted }}>
+              <span className="group-open:hidden">詳しい情報を見る · 자세한 정보 보기</span>
+              <span className="hidden group-open:inline">詳しい情報を閉じる · 자세한 정보 닫기</span>
+            </span>
+          </summary>
+          <FlexNode node={{ ...drug.body, contents: details }} onAction={onAction} />
+        </details>
+        <FlexNode node={{ ...drug.body, contents: sourceLinks }} onAction={onAction} />
+      </article>
+    );
+  }
   return (
     <div className="flex gap-2 overflow-x-auto pb-1" aria-label={message.altText}>
       {bubbles.map((bubble, index) => (
@@ -240,7 +268,8 @@ function FlexNode({ node, onAction }: { node: Node; onAction: (action: Action) =
   if (node.type === "button" && node.action) {
     const action = node.action;
     const className = `mt-1 block w-full rounded-lg px-2 py-2 text-center text-xs ${node.style === "primary" ? "bg-[#455f54] text-white" : node.style === "secondary" ? "bg-[#dfdfdd] text-[#504e49]" : "text-[#6789ca] underline"}`;
-    const style = node.style === "primary" && node.color ? { backgroundColor: node.color } : undefined;
+    const style = node.style === "primary" && node.color ? { backgroundColor: node.color }
+      : node.style === "link" && node.color ? { color: node.color } : undefined;
     if (action.type === "uri") return <a href={action.uri} target="_blank" rel="noopener noreferrer" className={className} style={style}>{action.label}</a>;
     return (
       <button type="button" onClick={() => onAction(action)} className={className} style={style}>

@@ -22,7 +22,7 @@ async function Simulator({ searchParams }: { searchParams: SearchParams }) {
   const [params, list] = await Promise.all([searchParams, headers()]);
   const runtime = getLineAgentRuntime();
   if (!runtime.config.simulatorEnabled || !simulatorAllowed(requestOrigin((name) => list.get(name)), params.token ?? null, runtime.config.simulatorToken)) notFound();
-  return <LineAgentSimulator calls={runtime.config.calls} token={params.token ?? null} photoTitle={photoTitle} />;
+  return <LineAgentSimulator calls={runtime.config.calls} token={params.token ?? null} photoTitle={photoTitle} welcome={runtime.simulatorWelcome} />;
 }
 
 export default function LineAgentSimulatorPage({ searchParams }: { searchParams: SearchParams }) {

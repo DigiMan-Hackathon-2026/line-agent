@@ -15,6 +15,7 @@ RUN pnpm build
 FROM node:24.19.0-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 LINE_AGENT_OCR_LANG_PATH=/usr/share/tesseract-ocr/5/tessdata
+ADD --chmod=0444 https://truststore.pki.rds.amazonaws.com/ap-northeast-2/ap-northeast-2-bundle.pem /usr/local/share/aws/rds-seoul.pem
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tesseract-ocr-kor tesseract-ocr-jpn \
     && rm -rf /var/lib/apt/lists/*
@@ -23,6 +24,8 @@ COPY --from=build --chown=node:node /app/public ./public
 COPY --from=build --chown=node:node /app/data ./data
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/.next ./.next
+RUN chmod 0755 /usr/local/share/aws
 USER node
+RUN test -r /usr/local/share/aws/rds-seoul.pem
 EXPOSE 3120
 CMD ["node", "node_modules/next/dist/bin/next", "start", "--hostname", "0.0.0.0", "--port", "3120"]
