@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RecordingLineGateway } from "../line-agent/line/client";
-import type { LineEvent } from "../line-agent/line/types";
+import type { LineEvent, LineMessage } from "../line-agent/line/types";
 import { MemoryAgentStore } from "../line-agent/store";
 import { kusuriLookup } from "./adapters.server";
 import { AnsimAgent, type DrugLookup, type MatchingLookup } from "./agent";
@@ -52,7 +52,57 @@ function selectPhoto(agent: AnsimAgent, kind: "clinic" | "drug", id: string) {
   return agent.handleEvent(textEvent(id, menu[kind].text));
 }
 
+function candidateActions(message: LineMessage) {
+  if (message.type !== "flex" || message.contents.type !== "bubble") return [];
+  return message.contents.body.contents.flatMap((node) =>
+    node.type === "button" && node.action.type === "postback" ? [node.action] : []);
+}
+
+function chooseDrug(id: string, data: string, userId = "user"): LineEvent {
+  return { ...image(id), source: { type: "user", userId }, type: "postback", postback: { data } };
+}
+
 describe("찍으면 안심 LINE flow", () => {
+  it("shows both photo modes on the bilingual welcome card", () => {
+    const { agent } = setup(null, null, {
+      flexCards: true, clinicPhoto: async () => ({ candidates: [], confirmed: null }), drugPhoto: async () => [],
+    });
+    expect(JSON.stringify(agent.welcomeMessage())).toMatch(/한국 약과 클리닉 확인.*ansim:photo:clinic.*ansim:photo:drug/u);
+  });
+
+  it("lets the owner choose an official candidate or retake without reselecting the drug mode", async () => {
+    const alternative = { name: "타이레놀정650밀리그램", item_seq: "202100001" };
+    const scan = vi.fn<NonNullable<DrugLookup["photo"]>>()
+      .mockResolvedValueOnce([{ name: "타이레놀", candidates: [item.name, alternative.name], products: [item, alternative] }])
+      .mockResolvedValueOnce([{ name: "타이레놀정500mg", exactProduct: item }]);
+    const { agent, info, line } = setup(null, null, {
+      flexCards: true, loadImage: async () => Buffer.from("image"), drugPhoto: scan,
+    });
+    await agent.handleEvent(textEvent("choose-mode", "薬の箱の写真を確認 · 약 포장 사진 확인"));
+    await agent.handleEvent(image("partial-name"));
+    const card = line.sent.at(-1)!.message;
+    expect(card).toMatchObject({
+      altText: expect.stringContaining("이름 일부만 읽음"),
+      quickReply: { items: [{ type: "action", action: { type: "camera", label: "撮り直す · 다시 찍기" } }] },
+    });
+    expect(JSON.stringify(card)).toContain("https://nedrug.mfds.go.kr/searchDrug");
+    const [first, second] = candidateActions(card);
+    expect([first.label, second.label]).toEqual(["타이레놀정500밀리그람", alternative.name]);
+    expect(info).not.toHaveBeenCalled();
+    await agent.handleEvent(chooseDrug("other-user", first.data, "other-user"));
+    expect(info).not.toHaveBeenCalled();
+
+    await agent.handleEvent(chooseDrug("choose-first", first.data));
+    expect(info).toHaveBeenCalledWith(item.item_seq);
+    expect(JSON.stringify(line.sent.at(-1)?.message)).toContain(`itemSeq=${item.item_seq}`);
+    await agent.handleEvent(chooseDrug("stale-offer", second.data));
+    expect(info).toHaveBeenCalledTimes(1);
+    await agent.handleEvent(image("retake-exact"));
+    expect(scan).toHaveBeenCalledTimes(2);
+    expect(info).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(line.sent.at(-1)?.message)).toContain(`itemSeq=${item.item_seq}`);
+  });
+
   it("offers clinic address confirmation before the official Flex card", async () => {
     const remoteClinic = { ...clinic, name: "별도예시의원", aliases: [] };
     const clinicLookup = vi.fn(async () => ({ candidates: [remoteClinic], confirmed: remoteClinic }));

@@ -11,6 +11,7 @@ import { clinicCatalog, kusuriLookup } from "../ansim/adapters.server";
 import { CallBoard } from "./call-board";
 import { readLineAgentConfig, type LineAgentConfig } from "./config";
 import { LineMessagingClient, RecordingLineGateway, type LineGateway } from "./line/client";
+import type { LineMessage } from "./line/types";
 import { getRuntimeDatabasePool } from "../../db/runtime.server";
 import { PostgresAgentStore } from "./postgres-store";
 import { fetchLineImage, readImageText } from "./ocr.server";
@@ -29,6 +30,7 @@ export type LineAgentRuntime = {
   simulator: DiningAgent;
   lineEvents: Pick<DiningAgent, "handleEvent">;
   simulatorEvents: Pick<DiningAgent, "handleEvent">;
+  simulatorWelcome?: LineMessage;
   simulatorLine: RecordingLineGateway;
   /** Images uploaded in the simulator, read once by id and then dropped. */
   simulatorImages: Map<string, Buffer>;
@@ -157,11 +159,13 @@ function createRuntime(): LineAgentRuntime {
       return image ? trace.step("ocr", () => readPrivateImage(image), (result) => result ? "ok" : "empty") : null;
     },
   });
+  const photoSimulator = process.env.ANSIM_SIMULATOR === "photos"
+    ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : null;
   const runtime: LineAgentRuntime = {
     config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, attemptToken,
     lineEvents: new AnsimAgent({ ...ansimOptions(realLine, loadLineImage), flexCards: process.env.ANSIM_CARD_STYLE === "flex", report }),
-    simulatorEvents: process.env.ANSIM_SIMULATOR === "photos"
-      ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : simulator,
+    simulatorEvents: photoSimulator ?? simulator,
+    simulatorWelcome: photoSimulator?.welcomeMessage(),
   };
   // After a booking the agent pushes "time to leave" on its own: check every 15 seconds.
   const sweepReminders = async () => {

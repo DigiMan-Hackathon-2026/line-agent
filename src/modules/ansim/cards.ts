@@ -1,6 +1,7 @@
 import type { FlexBox, FlexButton, FlexComponent, FlexText, LineMessage } from "../line-agent/line/types";
 
 export const MFDS_SEARCH = "https://nedrug.mfds.go.kr/searchDrug";
+export const DRUG_INFO_LABEL = "医薬品の公式情報 · 의약품 공식 정보";
 export const cardColors = { forest: "#193B30", mint: "#DEEDDC", sand: "#F5EAD8", paper: "#FFFEFB", muted: "#496053" };
 
 type Card = {

@@ -17,7 +17,7 @@ clang -fmodules -framework Foundation -framework Vision scripts/ansim/vision-ocr
 
 ### 카드와 메뉴 미리보기
 
-`ANSIM_SIMULATOR=photos`로 실행하고 `/dev/line-agent`를 열면 `광고 찍기`, `약 포장 찍기`, `사용법`과 한·일 Flex 카드를 확인할 수 있다. 클리닉 후보의 주소 확인 버튼은 선택한 지점의 이름과 주소를 다시 조회한다. 약품 사진에는 읽은 이름과 식약처 검색 카드가 각각 표시된다.
+`ANSIM_SIMULATOR=photos`로 실행하고 `/dev/line-agent`를 열면 첫 이용 안내와 `광고 찍기`, `약 포장 찍기`, `사용법`을 확인할 수 있다. 클리닉 후보의 주소 확인 버튼은 선택한 지점의 이름과 주소를 다시 조회한다. 약품 공식 정보 카드에서 제품명을 누르면 같은 카드 안에서 성분과 허가문서 정보가 펼쳐진다. 접힌 상태에서도 식약처 출처 링크를 열 수 있다. 이 펼치기 동작은 로컬 웹 시뮬레이터에 적용되며, LINE Flex는 상세 정보를 카드에 바로 표시한다.
 
 메뉴 이미지만 렌더링하려면 `node scripts/line/setup-rich-menu.mjs --dry-run menu.png`를 실행한다. LINE 웹훅에서 Flex 응답을 사용하려면 배포 환경에 `ANSIM_CARD_STYLE=flex`가 필요하다. LINE 채팅 하단에 메뉴를 띄우려면 해당 공식 계정에서 메뉴를 별도로 등록해야 한다.
 
@@ -88,7 +88,7 @@ LINE 앱에 `ANSIM_KURINIKKU_URL=http://127.0.0.1:8000`을 설정한다. Kurinik
 - 클리닉 사진을 Kurinikku Vision으로 읽으려면 Kurinikku에서 OpenRouter 또는 Gemini를 설정하고, 글자 인식기를 켠 기본 서버 `uvicorn kurinikku.api:app --host 127.0.0.1 --port 8000`을 실행한다. LINE 앱에는 `ANSIM_CLINIC_VISION=on`을 설정한다.
 - 약 포장 사진을 Kusuri OCR로 읽으려면 Kusuri에 `GEMINI_API_KEY`를 설정하고 최신 서버를 실행한다. LINE 앱에는 `ANSIM_KUSURI_OCR=on`을 설정한다.
 - LINE 1:1 또는 로컬 사진 시뮬레이터에서 도움말을 연다. `광고 사진` 또는 `약 포장 사진`을 고르고, 외부 AI 안내를 본 뒤 2분 안에 합성 사진 한 장을 보낸다. 약 사진에서 이름을 읽지 못하면 다시 보내라는 안내 후 2분 안에 같은 약품 모드에서 사진을 재전송할 수 있다. 약 사진은 개인 정보가 없는 포장 이미지를 사용한다.
-- 광고 사진은 Kurinikku의 `/v1/clinic/identify-image`에만 보낸다. 후보를 받은 뒤 주소 확인을 요청한다. 약 사진은 Kusuri의 `/v1/drug/photo`로 보내 읽힌 약 이름을 보여 준다. 잘린 이름에 이어지는 후보가 여럿이면 사진에서 읽힌 글자에 `이름 일부만 읽음`을 표시한다. 공식 정보 카드 조회는 별도의 텍스트 요청으로 처리한다.
+- 광고 사진은 Kurinikku의 `/v1/clinic/identify-image`에만 보낸다. 후보를 받은 뒤 주소 확인을 요청한다. 약 사진은 Kusuri의 `/v1/drug/photo`로 보내 읽힌 약 이름을 보여 준다. 약품 한 개를 읽었고 확인할 품목 후보가 여럿이면 포장지와 비교해서 하나를 선택하거나 같은 모드에서 다시 찍을 수 있다. 선택한 품목, 또는 사진에서 이름과 함량까지 공식 품목과 일치한 제품은 식약처 제품 링크가 있는 공식 정보 카드로 연결된다. 텍스트로 이름과 함량을 입력하는 방법도 지원한다.
 - 유형 선택 없이 첨부한 사진은 LINE에서 내려받지 않는다. 선택 카드의 `클리닉 광고` 또는 `약 포장`을 누르고, 안내 아래의 `사진 고르기`로 새로 보낸 사진만 처리한다. 선택한 팀 인식 서버를 사용할 수 없거나 결과가 비어 있을 때 로컬 OCR로 재시도한다.
 
 ### Gemini 모델 비교와 유지 결정

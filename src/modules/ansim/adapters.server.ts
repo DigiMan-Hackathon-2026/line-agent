@@ -10,13 +10,14 @@ function photoName(value: unknown): value is string {
 function photoReading(name: string, match: DrugMatch | null | undefined): DrugPhotoReading {
   if (typeof match?.input !== "string" || (match.input !== name && !match.input.startsWith(name + " "))) return { name };
   const rows = match.status === "ambiguous" && Array.isArray(match.candidate_items) ? match.candidate_items : [];
-  const candidates = rows.flatMap((row) =>
-    photoName(row?.name) && /^\d{9}$/.test(row.item_seq) ? [row.name] : [],
+  const products = rows.flatMap((row) =>
+    photoName(row?.name) && /^\d{9}$/.test(row.item_seq) ? [row] : [],
   );
   if (match.status === "found" && match.matched_by === "product_name" && photoName(match.name) && /^\d{9}$/.test(match.item_seq ?? "")) {
-    candidates.push(match.name);
+    const product = { name: match.name, item_seq: match.item_seq! };
+    return { name, candidates: [product.name], products: [product], exactProduct: product };
   }
-  return { name, candidates };
+  return { name, candidates: products.map(({ name }) => name), products };
 }
 
 function source(value: unknown): boolean {
