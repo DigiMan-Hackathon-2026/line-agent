@@ -117,3 +117,13 @@ describe("reply or push", () => {
     expect(retryKeyFor("e1", 1)).not.toBe(retryKeyFor("e1", 0));
   });
 });
+
+describe("clinic call operator address", async () => {
+  const { clinicCallOperatorUrl } = await import("../../ansim/clinic-calls");
+  it("stays on the task by default and accepts only the private call service name", () => {
+    expect(clinicCallOperatorUrl(undefined)).toBe("http://127.0.0.1:3121/api/v1/integrations/voice/clinic-calls");
+    expect(clinicCallOperatorUrl("http://operator.doredore.internal:3121")).toBe("http://operator.doredore.internal:3121/api/v1/integrations/voice/clinic-calls");
+    expect(() => clinicCallOperatorUrl("https://example.com")).toThrow();
+    expect(() => clinicCallOperatorUrl("http://operator.evil.com:3121")).toThrow();
+  });
+});

@@ -3,7 +3,7 @@ import "server-only";
 import { createHmac, randomUUID } from "node:crypto";
 import { DiningAgent } from "./agent";
 import { AnsimAgent } from "../ansim/agent";
-import { CLINIC_CALL_PREFIX, ClinicCalls, clinicCallProxy } from "../ansim/clinic-calls";
+import { CLINIC_CALL_PREFIX, ClinicCalls, clinicCallOperatorUrl, clinicCallProxy } from "../ansim/clinic-calls";
 import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup, kurinikkuSelect } from "../ansim/matching.server";
 import { MemoryUserStateStore, PostgresUserStateStore, type UserStateStore } from "../ansim/user-state";
 import { ReplyFallbackGateway } from "./line/reply-fallback";
@@ -259,7 +259,7 @@ function createRuntime(): LineAgentRuntime {
     setInterval(() => void sweep().catch(() => log("ansim.clinic_call_sweep_failed", {})), 30_000).unref();
   }
   const clinicCallGateway = clinicCallMode === "proxy" && clinicCallToken && accessToken
-    ? clinicCallProxy(clinicCallToken) : undefined;
+    ? clinicCallProxy(clinicCallToken, clinicCallOperatorUrl(process.env.ANSIM_CLINIC_CALL_URL)) : undefined;
   const clinics = clinicCatalog(process.env.ANSIM_CLINIC_CATALOG);
   const drugs = kusuriLookup(process.env.ANSIM_KUSURI_URL);
   const matching = chikumyeonLookup(process.env.ANSIM_MATCHING_URL);
