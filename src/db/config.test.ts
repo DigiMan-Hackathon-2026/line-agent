@@ -78,11 +78,24 @@ describe("database tooling guard", () => {
     ).toThrow("runtime role");
   });
 
-  it("allows only the preview runtime to use a dedicated preview database", () => {
+  it("keeps the preview database separate from production and from migration tooling", () => {
     expect(getSafeRuntimeDatabaseUrl(PREVIEW_ENV)).toBe(PREVIEW_URL);
     expect(() => getSafeMigrationDatabaseUrl({ ...PREVIEW_ENV, DATABASE_DIRECT_URL: PREVIEW_URL }))
       .toThrow("limited to local or test");
     expect(() => getSafeRuntimeDatabaseUrl({ ...PREVIEW_ENV, APP_ENV: "production" }))
+      .toThrow("requires DATABASE_URL and PRODUCTION_DATABASE_HOST");
+  });
+
+  it("requires the dedicated production database, runtime role, and verified TLS", () => {
+    const host = "production.example.invalid";
+    const url = `postgresql://digiman_runtime_production:fake@${host}/digiman_production?sslmode=verify-full`;
+    const production = { APP_ENV: "production", PRODUCTION_DATABASE_HOST: host, DATABASE_URL: url };
+    expect(getSafeRuntimeDatabaseUrl(production)).toBe(url);
+    expect(() => getSafeRuntimeDatabaseUrl({ ...production, DATABASE_URL: PREVIEW_URL }))
+      .toThrow("requires its dedicated host, database, role, and verified TLS");
+    expect(() => getSafeRuntimeDatabaseUrl({ ...production, DATABASE_URL: url.replace("verify-full", "require") }))
+      .toThrow("requires its dedicated host, database, role, and verified TLS");
+    expect(() => getSafeMigrationDatabaseUrl({ ...production, DATABASE_DIRECT_URL: url }))
       .toThrow("limited to local or test");
   });
 

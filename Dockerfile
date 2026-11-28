@@ -15,6 +15,7 @@ RUN pnpm build
 FROM node:24.19.0-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 LINE_AGENT_OCR_LANG_PATH=/usr/share/tesseract-ocr/5/tessdata
+ADD --chmod=0444 https://truststore.pki.rds.amazonaws.com/ap-northeast-2/ap-northeast-2-bundle.pem /usr/local/share/aws/rds-seoul.pem
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tesseract-ocr-kor tesseract-ocr-jpn \
     && rm -rf /var/lib/apt/lists/*

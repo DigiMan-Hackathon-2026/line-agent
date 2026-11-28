@@ -5,6 +5,8 @@ const SAFE_DATABASE_NAMES = /^(digiman_local|digiman_test)(_[a-z0-9_]+)?$/;
 const SAFE_RUNTIME_ROLES = /^digiman_runtime(?:_[a-z0-9_]+)?$/;
 const PREVIEW_DATABASE_NAME = /^digiman_preview(?:_[a-z0-9_]+)?$/;
 const PREVIEW_RUNTIME_ROLE = /^digiman_runtime_preview(?:_[a-z0-9_]+)?$/;
+const PRODUCTION_DATABASE_NAME = /^digiman_production(?:_[a-z0-9_]+)?$/;
+const PRODUCTION_RUNTIME_ROLE = /^digiman_runtime_production(?:_[a-z0-9_]+)?$/;
 
 export type SafeDatabaseTarget = {
   environment: Extract<AppEnvironment, "local" | "test">;
@@ -64,10 +66,14 @@ export function getSafeRuntimeDatabaseUrl(
   environment: Readonly<Record<string, string | undefined>>,
 ): string {
   const value = environment.DATABASE_URL;
-  if (environment.APP_ENV === "preview") {
-    if (!value || !environment.PREVIEW_DATABASE_HOST) {
-      throw new Error("Preview runtime requires DATABASE_URL and PREVIEW_DATABASE_HOST");
-    }
+  if (environment.APP_ENV === "preview" || environment.APP_ENV === "production") {
+    const production = environment.APP_ENV === "production";
+    const scope = production ? "Production" : "Preview";
+    const hostSetting = production ? "PRODUCTION_DATABASE_HOST" : "PREVIEW_DATABASE_HOST";
+    const host = environment[hostSetting];
+    const databasePattern = production ? PRODUCTION_DATABASE_NAME : PREVIEW_DATABASE_NAME;
+    const rolePattern = production ? PRODUCTION_RUNTIME_ROLE : PREVIEW_RUNTIME_ROLE;
+    if (!value || !host) throw new Error(`${scope} runtime requires DATABASE_URL and ${hostSetting}`);
 
     let url: URL;
     let database: string;
@@ -77,19 +83,19 @@ export function getSafeRuntimeDatabaseUrl(
       database = decodeURIComponent(url.pathname.slice(1));
       role = decodeURIComponent(url.username);
     } catch {
-      throw new Error("Invalid preview PostgreSQL URL");
+      throw new Error(`Invalid ${environment.APP_ENV} PostgreSQL URL`);
     }
     if (
       (url.protocol !== "postgres:" && url.protocol !== "postgresql:") ||
       LOCAL_DATABASE_HOSTS.has(url.hostname) ||
-      url.hostname !== environment.PREVIEW_DATABASE_HOST ||
-      !PREVIEW_DATABASE_NAME.test(database) ||
-      !PREVIEW_RUNTIME_ROLE.test(role) ||
+      url.hostname !== host ||
+      !databasePattern.test(database) ||
+      !rolePattern.test(role) ||
       !url.password ||
       url.hash ||
       url.search !== "?sslmode=verify-full"
     ) {
-      throw new Error("Preview runtime requires its dedicated host, database, role, and verified TLS");
+      throw new Error(`${scope} runtime requires its dedicated host, database, role, and verified TLS`);
     }
     return value;
   }
