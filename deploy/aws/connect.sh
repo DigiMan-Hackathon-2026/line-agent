@@ -16,5 +16,5 @@ test -n "$container" && test "$container" != None
 
 aws_in_seoul ssm start-session \
   --target "ecs:${cluster}_${task##*/}_${container}" \
-  --document-name AWS-StartPortForwardingSessionToRemoteHost \
-  --parameters "host=127.0.0.1,portNumber=3120,localPortNumber=$port"
+  --document-name AWS-StartPortForwardingSession \
+  --parameters "portNumber=3120,localPortNumber=$port"
