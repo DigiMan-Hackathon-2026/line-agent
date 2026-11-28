@@ -323,6 +323,10 @@
       {
         "name": "ADMIN_ACCESS_TOKEN",
         "valueFrom": "${secret_arns.production_admin_access}"
+      },
+      {
+        "name": "LINE_CHANNEL_ACCESS_TOKEN",
+        "valueFrom": "${secret_arns.production_line}:LINE_CHANNEL_ACCESS_TOKEN::"
       }
     ],
     "logConfiguration": {

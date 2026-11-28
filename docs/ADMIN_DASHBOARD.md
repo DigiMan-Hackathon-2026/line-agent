@@ -84,6 +84,6 @@ sh deploy/aws/connect.sh default doredore-production 13162 operator
 - 번호부와 통화 기록은 `LINE_AGENT_STORE=postgres`일 때 통화를 거는 앱과 같은 DB를 씁니다. AWS에서는 KAT 통화를 거는 `operator` 컨테이너(3121)의 DB에 마이그레이션 `0010_admin_call_targets.sql`, `0011_admin_call_records.sql`, `0012_admin_switch_events.sql`을 적용하고, 관리자 화면도 그 컨테이너로 연결해야 합니다. 진행 중 통화 표시는 그 컨테이너의 메모리(통화 보드)를 읽으므로 다른 컨테이너에서는 보이지 않습니다.
 - `0010`~`0012`는 `digiman_runtime` 역할에만 권한을 줍니다. 운영 DB처럼 전용 런타임 역할을 쓰면 `admin_call_targets`·`admin_call_records`에 select·insert·update·delete를, `admin_call_target_changes`·`admin_switch_events`에 select·insert를, 두 테이블의 id 시퀀스에 usage를 따로 줘야 합니다.
 - `ADMIN_ACCESS_TOKEN`은 Secrets Manager에 두고 컨테이너 비밀값으로 넣습니다.
-- LINE 발송량 화면은 그 컨테이너에 `LINE_CHANNEL_ACCESS_TOKEN`이 있어야 합니다. 지금 operator 컨테이너에는 없습니다. 토큰이 없으면 화면에 그렇게 안내합니다.
+- LINE 발송량 화면은 그 컨테이너에 `LINE_CHANNEL_ACCESS_TOKEN`이 있어야 합니다. 운영 operator 컨테이너는 line 컨테이너와 같은 Secrets Manager 값을 받습니다. operator에는 `LINE_CHANNEL_SECRET`이 없어서 웹훅은 503으로 닫혀 있고, 이 토큰으로 메시지를 보내는 경로는 없습니다. 토큰이 없는 환경에서는 화면에 그렇게 안내합니다.
 - 서비스 상태 화면을 띄우는 컨테이너에는 `ANSIM_MONITOR_PORT`, `ANSIM_KURINIKKU_URL`, `ANSIM_KUSURI_URL`, `ANSIM_MATCHING_URL`이 있어야 하고, 음성 중계 포트가 8787이 아니면 `VOICE_BRIDGE_PORT`도 맞춰야 합니다. 같은 ECS 태스크 안이므로 모두 `127.0.0.1` 주소입니다.
 - 메모리 저장소(`LINE_AGENT_STORE` 미설정)에서는 재시작하면 번호부와 통화 기록이 비고, 번호부 화면에 그렇게 표시됩니다.
