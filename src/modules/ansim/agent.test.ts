@@ -269,6 +269,37 @@ describe("찍으면 안심 LINE flow", () => {
     expect(output()).not.toContain("제품을 특정하지 못했어요");
     expect(info).not.toHaveBeenCalled();
   });
+
+  it("keeps product names on separate OCR rows and omits dosage descriptions from directly attached photos", async () => {
+    const drugPhoto = vi.fn(async () => [{ name: "타이레놀정" }]);
+    const { agent, line, readImage } = setup(null, null, { flexCards: true, drugPhoto });
+    readImage.mockResolvedValueOnce([
+      "약품명", "펠루비에스정", "[비스테", "밝은 노란색 원형 필름코팅 열을 내려", "정",
+      "레마이드정 100mg", "흰색 원형 필름코팅정", "코대원정", "흰색원형정제",
+      "엘도테인정", "흰색 타원형 필름코팅정", "일동아목시실린수화",
+    ].join("\n"));
+    await agent.handleEvent(image("direct-drug-photo"));
+    expect(drugPhoto).not.toHaveBeenCalled();
+    expect(line.sent).toHaveLength(2);
+    const drugCard = JSON.stringify(line.sent[0].message);
+    for (const name of ["펠루비에스정", "레마이드정", "코대원정", "엘도테인정"]) expect(drugCard).toContain(`・${name}`);
+    expect(drugCard).not.toMatch(/필름코팅정|원형정|일동아목시실린수화/);
+    expect(drugCard).toContain("빠진 약 이름이 있으면");
+    expect(line.sent[1].message).toMatchObject({ type: "flex", quickReply: {
+      items: [{ type: "action", action: { type: "message", text: "薬の箱の写真を確認 · 약 포장 사진 확인" } }],
+    } });
+  });
+
+  it("keeps an explicit drug photo mode when an unrelated message arrives first", async () => {
+    const bytes = Buffer.from("image");
+    const drugPhoto = vi.fn(async () => [{ name: "타이레놀정" }]);
+    const { agent, readImage } = setup(null, null, { loadImage: async () => bytes, drugPhoto });
+    await agent.handleEvent(textEvent("mode-before-help", "薬の箱の写真を確認 · 약 포장 사진 확인"));
+    await agent.handleEvent(textEvent("unrelated-help", "使い方"));
+    await agent.handleEvent(image("photo-after-help"));
+    expect(drugPhoto).toHaveBeenCalledExactlyOnceWith(bytes);
+    expect(readImage).not.toHaveBeenCalled();
+  });
   it("answers bilingual text commands with a bang and accepts earlier command forms", async () => {
     const { agent, readImage, match, info, output } = setup();
     await agent.handleEvent(textEvent("clinic-command", "!클리닉 예시클리닉 서울 예시로 1"));

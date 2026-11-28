@@ -23,14 +23,15 @@ async function getWorker(): Promise<Worker> {
   return workerPromise;
 }
 
-export async function readImageText(image: Buffer): Promise<string | null> {
+export async function readImageText(image: Buffer, preserveLines = false): Promise<string | null> {
   if (image.length === 0 || image.length > MAX_BYTES) return null;
   const worker = await getWorker();
   const result = await Promise.race([
     worker.recognize(image).then(({ data }) => data.text),
     new Promise<null>((resolve) => setTimeout(() => resolve(null), TIMEOUT_MS)),
   ]);
-  return result ? result.replace(/\s+/g, " ").trim().slice(0, 2000) : null;
+  if (!result) return null;
+  return (preserveLines ? result : result.replace(/\s+/g, " ")).trim().slice(0, 2000) || null;
 }
 
 /** Downloads an image a user sent to the LINE account (Messaging API content endpoint). */
