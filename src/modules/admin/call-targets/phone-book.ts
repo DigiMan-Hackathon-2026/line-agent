@@ -8,7 +8,9 @@ export type PhoneDecision = { state: "callable"; phone: string } | { state: "blo
 
 export class PhoneBook {
   private entries = new Map<string, PhoneDecision & object>();
+  private loaded = false;
   private failing = false;
+  private refreshVersion = 0;
 
   constructor(
     private readonly store: CallTargetStore,
@@ -16,15 +18,20 @@ export class PhoneBook {
   ) {}
 
   lookup(phoneRef: string): PhoneDecision {
+    if (!this.loaded || this.failing) return { state: "blocked" };
     return this.entries.get(phoneRef) ?? null;
   }
 
   async refresh(): Promise<void> {
+    const version = ++this.refreshVersion;
     try {
       const targets = await this.store.list();
+      if (version !== this.refreshVersion) return;
       this.entries = new Map(targets.map((target) => [target.phoneRef, target.callable && target.consent === "consented" ? { state: "callable", phone: target.phone } : { state: "blocked" }]));
+      this.loaded = true;
       this.failing = false;
     } catch (error) {
+      if (version !== this.refreshVersion) return;
       // Report once per outage, not every 30 s (e.g. a database without migration 0010).
       if (!this.failing) this.onError(error);
       this.failing = true;

@@ -18,6 +18,7 @@ import { fetchLineImage, readImageText } from "./ocr.server";
 import { MemoryAgentStore, type AgentStore } from "./store";
 import { KatCloudCallPlacer, SimulatedCallPlacer, TwilioCallPlacer, type CallFinished, type CallPlacer } from "./telephony";
 import { RoutedTravelProvider } from "./travel";
+import { readAdminAccessConfig } from "../admin/access";
 import { PhoneBook, resolvePhone } from "../admin/call-targets/phone-book";
 import { PostgresCallTargetStore } from "../admin/call-targets/postgres-store";
 import { MemoryCallTargetStore, type CallTargetStore } from "../admin/call-targets/store";
@@ -83,10 +84,14 @@ function createRuntime(): LineAgentRuntime {
   }
   const travel = new RoutedTravelProvider(null);
   // Rehearsals call the same shops as the real demo when an allowlist is set.
-  const callTargets: CallTargetStore = config.store === "postgres" ? new PostgresCallTargetStore(getRuntimeDatabasePool(), { pool: true }) : new MemoryCallTargetStore();
+  const adminAccess = readAdminAccessConfig(process.env);
+  const adminDatabase = config.store === "postgres" && (config.calls !== "off" || adminAccess.token !== null || adminAccess.localBypass)
+    ? getRuntimeDatabasePool()
+    : null;
+  const callTargets: CallTargetStore = adminDatabase ? new PostgresCallTargetStore(adminDatabase, { pool: true }) : new MemoryCallTargetStore();
   const phoneBook = new PhoneBook(callTargets, () => log("admin.phone_book_load_failed", {}));
   phoneBook.start();
-  const callRecords: CallRecordStore = config.store === "postgres" ? new PostgresCallRecordStore(getRuntimeDatabasePool(), { pool: true }) : new MemoryCallRecordStore();
+  const callRecords: CallRecordStore = adminDatabase ? new PostgresCallRecordStore(adminDatabase, { pool: true }) : new MemoryCallRecordStore();
   // Real time, not the demo clock: the log shows when calls actually happened.
   const recorder = new CallRecorder(callRecords, { days: readRecordDays(process.env.ADMIN_CALL_RECORD_DAYS), now: () => new Date().toISOString(), log: (event) => log(event, {}) });
   void recorder.purge();
