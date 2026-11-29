@@ -12,7 +12,7 @@ LINE에 클리닉 광고와 약 포장 사진을 보내면 심평원·식약처 
 
 ## 아키텍처
 
-AWS 서울 리전에서 웹훅(web), 사진 처리(worker), 통화·관리자 화면(call) 세 ECS 서비스로 나뉘어 돌아갑니다. web이 LINE 이벤트를 SQS FIFO 큐에 넣고, 두 가용 영역의 worker가 꺼내 처리하며, RDS는 Multi-AZ입니다. 자세한 설명은 [분산 운영 구조](docs/DISTRIBUTED_RUNTIME.md)에 있습니다.
+AWS 서울 리전에서 웹훅(web), 사진 처리(worker), 통화·관리자 화면(call) 세 ECS 서비스로 나뉘어 돌아갑니다. web이 LINE 이벤트를 SQS FIFO 큐에 넣고, 두 가용 영역의 worker가 꺼내 처리하며, RDS는 Multi-AZ입니다. 자세한 설명은 위 목록의 「분산 운영 구조」 문서에 있습니다.
 
 ![도레도레 AWS 구성도: CloudFront, 내부 ALB, 2a·2c에 나뉜 web·worker·call 서비스, SQS 큐, Multi-AZ RDS](docs/images/doredore-aws-architecture.png)
 
