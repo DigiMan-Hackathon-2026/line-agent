@@ -24,7 +24,7 @@ export function beautyDemoRequest(text: string, data: string | null): BeautyStep
 
 function action(step: string, label: string, style: FlexButton["style"] = "primary"): FlexButton {
   return {
-    type: "button", height: "sm", style, color: style === "secondary" ? cardColors.sand : cardColors.forest,
+    type: "button", height: "sm", style, color: cardColors.forest,
     action: { type: "postback", label, data: `${prefix}${step}` },
   };
 }
@@ -44,8 +44,8 @@ export function beautyDemoReply(request: BeautyStep): LineMessage {
       title: "来店時間を選ぶ · 방문 시간 선택",
       detail: "土曜日のサンプル枠です。\n\n토요일 방문을 가정한 예시 시간이에요.",
       actions: [
-        action("review:13", "13:00の枠を見る · 13:00 선택", "secondary"),
-        action("review:16", "16:00の枠を見る · 16:00 선택", "secondary"),
+        action("review:13", "13:00の枠を見る · 13:00 선택"),
+        action("review:16", "16:00の枠を見る · 16:00 선택"),
       ],
     });
     case "review": return card({

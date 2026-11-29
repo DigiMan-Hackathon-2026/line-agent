@@ -125,7 +125,10 @@ it("keeps the selected time through the beauty demo and shows the shop fee after
   };
   await press("slots", "beauty-slots");
   const slotButtons = bubbles(line.sent.at(-1)!.message)[0].body?.contents.filter((node) => node.type === "button");
-  expect(slotButtons?.map((button) => button.color)).toEqual([cardColors.sand, cardColors.sand]);
+  expect(slotButtons?.map(({ style, color }) => ({ style, color }))).toEqual([
+    { style: "primary", color: cardColors.forest },
+    { style: "primary", color: cardColors.forest },
+  ]);
   await press("review:13", "beauty-select-13");
   expect(JSON.stringify(line.sent.at(-1)!.message)).toContain("토요일 13:00");
   await press("slots", "beauty-change");
