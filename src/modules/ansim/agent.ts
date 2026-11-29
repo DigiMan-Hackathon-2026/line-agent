@@ -387,6 +387,10 @@ type Options = {
   onPilotEvent?: (event: ClinicPilotEvent) => void;
   flexCards?: boolean;
   drugDetailLiffId?: string | null;
+  /** LIFF page that masks a medicine bag on the phone before it is posted into the chat. */
+  maskLiffId?: string | null;
+  /** Reads back an image the masking page posted (contentProvider external); null for any other URL. */
+  liffPhoto?: ((url: string, user: string) => Promise<Buffer | null>) | null;
   /** Where per-user state lives; shared storage when several workers read the event queue. */
   state?: UserStateStore;
   /** Confirms one offered branch from its stored selection (Kurinikku /v1/clinic/select). */
@@ -470,6 +474,9 @@ export class AnsimAgent {
     const quickReply: LineMessage["quickReply"] = { items: [
       { type: "action", action: { type: "camera", label: "撮影する · 사진 찍기" } },
       { type: "action", action: { type: "cameraRoll", label: "写真を選ぶ · 사진 고르기" } },
+      ...(kind === "drug" && this.options.maskLiffId
+        ? [{ type: "action" as const, action: { type: "uri" as const, label: "隠して送る · 가리고 보내기", uri: `https://liff.line.me/${this.options.maskLiffId}` } }]
+        : []),
     ] };
     return this.options.flexCards
       ? ansimCard({ tone: kind, title, detail: instructions }, retaking ? retakePhoto : quickReply)
@@ -550,9 +557,22 @@ export class AnsimAgent {
         outcome = "help";
         return;
       }
-      const pending = await this.loadPhoto(user);
+      let pending = await this.loadPhoto(user);
       const now = Date.now();
-      const kind = pending && !pending.processing && pending.expires > now ? pending.kind : null;
+      let kind = pending && !pending.processing && pending.expires > now ? pending.kind : null;
+      // A photo posted by the masking page is always a medicine bag. LINE's content API cannot
+      // return it (contentProvider external), so it is read back from this server's own upload, or not at all.
+      let preloaded: Buffer | null | undefined;
+      const externalUrl = event.type === "message" && event.message.type === "image" ? event.message.externalUrl : undefined;
+      if (photoId && externalUrl !== undefined) {
+        const { liffPhoto } = this.options;
+        preloaded = liffPhoto ? await trace.step("download", () => liffPhoto(externalUrl, user), (result) => result ? "ok" : "empty").catch(() => null) : null;
+        if (preloaded) {
+          pending = { token: randomUUID(), kind: "drug", expires: now + PHOTO_SELECTION_TTL_MS };
+          await this.savePhoto(user, pending);
+          kind = "drug";
+        }
+      }
       if (clinicSelection) {
         outcome = await this.selectClinic(clinicSelection, user, event.replyToken, trace);
         return;
@@ -633,7 +653,7 @@ export class AnsimAgent {
           await this.saveOffer(user, clinicSearch);
         }
         void this.options.line.showLoading?.(user, 30);
-        answer = await this.answer(user, photoId, query, trace, kind, drugPhotoAttempt?.retake)
+        answer = await this.answer(user, photoId, query, trace, kind, drugPhotoAttempt?.retake, preloaded)
           .catch(() => ({
             messages: [kind === "clinic" && this.options.flexCards
               ? ansimCard({ tone: "clinic", title: "読み取りをやり直す · 사진 다시 확인하기", detail: unavailable, actions: [clinicRetakeButton] })
@@ -735,9 +755,9 @@ export class AnsimAgent {
     return this.options.clinicCalls?.offer(user, clinic).catch(() => undefined);
   }
 
-  private async answer(user: string, photoId: string | null, query: TextLookup | null, trace: Trace, kind: PhotoKind | null, retake?: DrugChoices): Promise<Answer> {
+  private async answer(user: string, photoId: string | null, query: TextLookup | null, trace: Trace, kind: PhotoKind | null, retake?: DrugChoices, preloaded?: Buffer | null): Promise<Answer> {
     const { loadImage, clinicPhoto, drugPhoto } = this.options;
-    const image = photoId && loadImage ? await loadImage(photoId, trace) : undefined;
+    const image = preloaded !== undefined ? preloaded : photoId && loadImage ? await loadImage(photoId, trace) : undefined;
     if (image && kind === "clinic" && clinicPhoto) {
       const result = await trace.step("clinic_photo", () => clinicPhoto(image),
         (match) => match.candidates.length ? "ok" : "empty").catch(() => null);

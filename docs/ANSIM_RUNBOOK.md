@@ -28,6 +28,8 @@ clang -fmodules -framework Foundation -framework Vision scripts/ansim/vision-ocr
 
 LINE에서 상세 화면을 연결할 때는 LIFF 앱의 엔드포인트 URL을 앱의 HTTPS `/drug-info`로 지정하고 발급받은 기본 LIFF URL을 `ANSIM_DRUG_DETAIL_LIFF_URL`에 설정한다. 링크에는 식약처 공개 품목코드만 전달한다. LINE 안에서 `닫기`는 LIFF 창을 닫고 원래 대화로 돌아간다. 설정을 비워 두면 LINE 카드는 기존처럼 공식 정보를 카드에 바로 표시한다. 로컬 시뮬레이터는 LIFF 등록 없이 동작한다.
 
+약봉투처럼 개인정보가 찍힌 사진은 LIFF 가리기 화면(`/ansim/mask`)으로 받는다. 봇과 같은 프로바이더의 LINE Login 채널에 LIFF 앱을 만들고 엔드포인트를 앱의 HTTPS `/ansim/mask`, 범위를 `openid`와 `chat_message.write`로 지정한다. 그 채널 ID를 `LINE_LOGIN_CHANNEL_ID`, LIFF URL을 `ANSIM_MASK_LIFF_URL`에 설정하면 `약 포장 찍기` 안내에 `가리고 보내기` 버튼이 붙는다. 사용자는 휴대폰에서 자르고 검게 가린 사진만 올리고, 서버는 LIFF ID 토큰을 LINE에서 검증한 뒤 그 사진을 추측할 수 없는 주소로 1시간 제공한다. LIFF가 그 주소의 이미지를 채팅방에 보내면 봇은 LINE 콘텐츠 API 대신 이 서버의 업로드를 읽어 약 사진으로 처리한다. 업로드한 사용자와 보낸 사용자가 다르거나 이 서버가 발급하지 않은 외부 이미지는 읽지 않는다.
+
 메뉴 이미지만 렌더링하려면 `node scripts/line/setup-rich-menu.mjs --dry-run menu.png`를 실행한다. LINE 웹훅에서 Flex 응답을 사용하려면 배포 환경에 `ANSIM_CARD_STYLE=flex`가 필요하다. LINE 채팅 하단에 메뉴를 띄우려면 해당 공식 계정에서 메뉴를 별도로 등록해야 한다.
 
 서비스 이름은 [브랜드 설정](../src/modules/ansim/branding.json)의 `ja`(일본어)와 `ko`(한국어)에서 관리한다. 웹 홈, 브라우저 제목, 로컬 시뮬레이터, 관리자 화면, 전화 첫인사, 새로 만드는 LINE 메뉴의 채팅 바가 이 값을 읽는다. 두 이름을 합친 문구가 LINE의 14자 제한을 넘으면 채팅 바에는 `メニュー · 메뉴`를 표시한다. LINE 공식 계정의 프로필 표시 이름은 공식 계정 관리자에서 변경한다.

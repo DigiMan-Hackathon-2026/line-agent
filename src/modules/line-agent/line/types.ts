@@ -73,7 +73,8 @@ export type LineEvent =
       deliveryContext?: { isRedelivery: boolean };
       message:
         | { type: "text"; id: string; text: string; mention?: { mentionees: { isSelf?: boolean; type?: string }[] } }
-        | { type: "image" | "location" | "sticker" | "audio" | "video" | "file"; id: string };
+        // externalUrl: the image came from liff.sendMessages and lives at that URL, not on LINE's content API.
+        | { type: "image" | "location" | "sticker" | "audio" | "video" | "file"; id: string; externalUrl?: string };
     }
   | {
       type: "postback";
