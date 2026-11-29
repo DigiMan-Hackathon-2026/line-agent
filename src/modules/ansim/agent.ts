@@ -7,6 +7,7 @@ import { formatDrugInfo, officialDrugUrl, type DrugCandidate, type DrugInfo } fr
 import branding from "./branding.json";
 import menu from "./menu.json";
 import { CLINIC_CALL_DATA, clinicCallCommand, type ClinicCallGateway } from "./clinic-calls";
+import { beautyDemoEntry, beautyDemoReply, beautyDemoRequest } from "./beauty-demo";
 import { clinicDemoEntry, clinicDemoReply, clinicDemoStage } from "./clinic-demo";
 import { clinicPilotReply, clinicPilotRequest, type ClinicPilotCatalog, type ClinicPilotEvent } from "./clinic-pilot";
 import { Trace, type Outcome, type Reporter } from "./telemetry";
@@ -381,7 +382,7 @@ type Options = {
   clinicLookup?: ClinicLookup | null;
   matching?: MatchingLookup | null;
   clinicCalls?: ClinicCallGateway;
-  clinicDemoAllowed?: (userId: string) => boolean;
+  businessDemoAllowed?: (userId: string) => boolean;
   clinicPilots?: () => Promise<ClinicPilotCatalog>;
   onPilotEvent?: (event: ClinicPilotEvent) => void;
   flexCards?: boolean;
@@ -445,7 +446,7 @@ export class AnsimAgent {
     return (await this.loadOffer(user))?.id === offer.id;
   }
 
-  welcomeMessage(resend = false, showClinicDemo = false): LineMessage {
+  welcomeMessage(resend = false, showBusinessDemos = false): LineMessage {
     const title = resend ? "どちらの写真ですか？ · 어떤 사진인가요?"
       : "韓国の薬やクリニックを確認 · 한국 약과 클리닉 확인";
     const detail = resend ? choosePhotoFirst : photoHelp;
@@ -455,7 +456,7 @@ export class AnsimAgent {
       actions: [
         { type: "button", style: "secondary", color: cardColors.mint, action: photoChoice.clinic },
         { type: "button", style: "secondary", color: cardColors.sand, action: photoChoice.drug },
-        ...(showClinicDemo ? [clinicDemoEntry] : []),
+        ...(showBusinessDemos ? [clinicDemoEntry, beautyDemoEntry] : []),
       ],
     });
     const items = Object.values(photoChoice).map((action) => ({ type: "action" as const, action }));
@@ -480,8 +481,10 @@ export class AnsimAgent {
     const text = event.type === "message" && event.message.type === "text" ? event.message.text.trim() : "";
     const data = event.type === "postback" ? event.postback.data : null;
     const user = event.source.userId;
-    const demo = clinicDemoStage(text, data);
-    if (demo && !this.options.clinicDemoAllowed?.(user)) return;
+    const clinicDemo = clinicDemoStage(text, data);
+    const beautyDemo = beautyDemoRequest(text, data);
+    const demoReply = clinicDemo ? () => clinicDemoReply(clinicDemo) : beautyDemo ? () => beautyDemoReply(beautyDemo) : null;
+    if (demoReply && !this.options.businessDemoAllowed?.(user)) return;
     const clinicRetake = data === clinicRetakeData;
     const choice = text === photoActions.clinic.text || data === photoChoice.clinic.data || clinicRetake ? "clinic"
       : text === photoActions.drug.text || data === photoChoice.drug.data ? "drug" : null;
@@ -489,7 +492,7 @@ export class AnsimAgent {
     const clinicSelection = data?.startsWith("ansim-clinic:") ? data : null;
     const clinicCall = data?.startsWith(CLINIC_CALL_DATA) ? data : null;
     const pilot = this.options.clinicPilots && clinicPilotRequest(text, data);
-    if (event.type === "postback" && !choice && !candidateSelection && !clinicSelection && !clinicCall && !pilot && !demo) return;
+    if (event.type === "postback" && !choice && !candidateSelection && !clinicSelection && !clinicCall && !pilot && !demoReply) return;
     const trace = new Trace(this.options.report);
     const start = performance.now();
     trace.mark("received", "ok");
@@ -500,8 +503,8 @@ export class AnsimAgent {
         outcome = "duplicate";
         return;
       }
-      if (demo) {
-        await trace.step("reply", () => this.options.line.reply(event.replyToken, [clinicDemoReply(demo)]));
+      if (demoReply) {
+        await trace.step("reply", () => this.options.line.reply(event.replyToken, [demoReply()]));
         outcome = "help";
         return;
       }

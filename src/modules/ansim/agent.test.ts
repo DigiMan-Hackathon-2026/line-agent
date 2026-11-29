@@ -27,7 +27,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "clinicDemoAllowed" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
+  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "businessDemoAllowed" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -76,7 +76,7 @@ it("runs the clinic demo for the permitted user without a real call or pilot eve
   const clinicCalls = { offer: vi.fn(), handle: vi.fn(), offerByName: vi.fn() };
   const onPilotEvent = vi.fn();
   const { agent, line, output } = setup(null, null, {
-    flexCards: true, clinicDemoAllowed: (id) => id === "user", clinicCalls, onPilotEvent,
+    flexCards: true, businessDemoAllowed: (id) => id === "user", clinicCalls, onPilotEvent,
   });
   expect(JSON.stringify(agent.welcomeMessage())).not.toContain("병원 안내 데모");
   expect(JSON.stringify(agent.welcomeMessage(false, true))).toContain("병원 안내 데모");
@@ -98,6 +98,46 @@ it("runs the clinic demo for the permitted user without a real call or pilot eve
   expect(output()).toContain("병원용 월간 리포트");
   expect(JSON.stringify(line.sent[2].message)).toContain("오후 3시부터 5시까지");
   expect(JSON.stringify(line.sent[4].message)).toContain("59만 원");
+  expect(clinicCalls.offer).not.toHaveBeenCalled();
+  expect(clinicCalls.handle).not.toHaveBeenCalled();
+  expect(clinicCalls.offerByName).not.toHaveBeenCalled();
+  expect(onPilotEvent).not.toHaveBeenCalled();
+});
+
+it("keeps the selected time through the beauty demo and shows the shop fee after the sample visit", async () => {
+  const clinicCalls = { offer: vi.fn(), handle: vi.fn(), offerByName: vi.fn() };
+  const onPilotEvent = vi.fn();
+  const { agent, line, output } = setup(null, null, {
+    flexCards: true, businessDemoAllowed: (id) => id === "user", clinicCalls, onPilotEvent,
+  });
+  expect(JSON.stringify(agent.welcomeMessage())).not.toContain("퍼스널컬러 예약 데모");
+  expect(JSON.stringify(agent.welcomeMessage(false, true))).toContain("퍼스널컬러 예약 데모");
+  await agent.handleEvent(chooseDrug("beauty-other", "ansim-beauty-demo:settlement", "other"));
+  expect(line.sent).toHaveLength(0);
+
+  await agent.handleEvent(textEvent("beauty-start", "!퍼스널컬러데모"));
+  expect(output()).toContain("DigiMan 컬러 스튜디오");
+  const press = async (step: string, id: string) => {
+    const data = `ansim-beauty-demo:${step}`;
+    expect(candidateActions(line.sent.at(-1)!.message).map((action) => action.data)).toContain(data);
+    await agent.handleEvent(chooseDrug(id, data));
+  };
+  await press("slots", "beauty-slots");
+  await press("review:13", "beauty-select-13");
+  expect(JSON.stringify(line.sent.at(-1)!.message)).toContain("토요일 13:00");
+  await press("slots", "beauty-change");
+  await press("review:16", "beauty-select-16");
+  const review = JSON.stringify(line.sent.at(-1)!.message);
+  expect(review).toContain("토요일 16:00");
+  expect(review).toContain("12만 원");
+  expect(review).toContain("숍 직원이 일본어로 진행");
+  await press("confirmed:16", "beauty-confirm");
+  expect(JSON.stringify(line.sent.at(-1)!.message)).toContain("토요일 16:00");
+  await press("visited:16", "beauty-visit");
+  await press("settlement", "beauty-settlement");
+  const settlement = JSON.stringify(line.sent.at(-1)!.message);
+  expect(settlement).toContain("숍 부담 예약 수수료");
+  expect(settlement).toContain("15% · 18,000ウォン · 1만 8천 원");
   expect(clinicCalls.offer).not.toHaveBeenCalled();
   expect(clinicCalls.handle).not.toHaveBeenCalled();
   expect(clinicCalls.offerByName).not.toHaveBeenCalled();

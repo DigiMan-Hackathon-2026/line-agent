@@ -7,7 +7,7 @@ export const DRUG_PURPOSE_LABEL = "何の薬？ · 어떤 약인가요?";
 export const cardColors = { forest: "#193B30", mint: "#DEEDDC", sand: "#F5EAD8", paper: "#FFFEFB", muted: "#496053" };
 
 type Card = {
-  tone: "clinic" | "drug" | "official" | "guide";
+  tone: "clinic" | "drug" | "official" | "guide" | "beauty";
   eyebrow?: string;
   title: string;
   titleLink?: { label: string; uri: string };
@@ -22,7 +22,7 @@ function text(value: string, size: FlexText["size"], color: string, bold = false
 }
 
 export function ansimCard(card: Card, quickReply?: LineMessage["quickReply"]): Extract<LineMessage, { type: "flex" }> & { contents: FlexBubble } {
-  const fill = card.tone === "drug" ? cardColors.sand : card.tone === "guide" ? cardColors.paper : cardColors.mint;
+  const fill = card.tone === "drug" || card.tone === "beauty" ? cardColors.sand : card.tone === "guide" ? cardColors.paper : cardColors.mint;
   const titleAction = card.titleLink ? { type: "uri" as const, ...card.titleLink } : undefined;
   const header: FlexBox = {
     type: "box", layout: "vertical", paddingAll: "14px", spacing: "xs", backgroundColor: fill,

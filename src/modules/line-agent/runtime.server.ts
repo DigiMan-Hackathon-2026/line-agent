@@ -271,7 +271,7 @@ function createRuntime(): LineAgentRuntime {
     ? clinicCallProxy(clinicCallToken, clinicCallOperatorUrl(process.env.ANSIM_CLINIC_CALL_URL)) : undefined;
   const clinics = clinicCatalog(process.env.ANSIM_CLINIC_CATALOG);
   const clinicPilots = clinicPilotCatalog(process.env.ANSIM_CLINIC_PILOT_FILE);
-  const clinicDemoUserId = process.env.ANSIM_CLINIC_DEMO_USER_ID?.trim();
+  const businessDemoUserId = process.env.ANSIM_CLINIC_DEMO_USER_ID?.trim() || null;
   const drugs = kusuriLookup(process.env.ANSIM_KUSURI_URL);
   const matching = chikumyeonLookup(process.env.ANSIM_MATCHING_URL);
   const clinicLookup = kurinikkuLookup(process.env.ANSIM_KURINIKKU_URL, process.env.ANSIM_KURINIKKU_TOKEN);
@@ -308,13 +308,13 @@ function createRuntime(): LineAgentRuntime {
   });
   const photoSimulator = process.env.ANSIM_SIMULATOR === "photos"
     ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true,
-      clinicDemoAllowed: () => true,
+      businessDemoAllowed: () => true,
       onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: true }), }) : null;
   const runtime: LineAgentRuntime = {
     config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, clinicCalls, clinicCallToken, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
     lineEvents: withReplyFallback(lineReplies, new AnsimAgent({
       ...ansimOptions(lineReplies, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
-      clinicDemoAllowed: (userId) => userId === clinicDemoUserId,
+      businessDemoAllowed: (userId) => userId === businessDemoUserId,
       drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report, state: userState,
       onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: false }),
     })),
