@@ -127,3 +127,18 @@ describe("clinic call operator address", async () => {
     expect(() => clinicCallOperatorUrl("http://operator.evil.com:3121")).toThrow();
   });
 });
+
+describe("clinic call by name", async () => {
+  const { clinicCallCommand, sameClinicName } = await import("../../ansim/clinic-calls");
+  it("reads the command and matches names without spaces or case", () => {
+    expect(clinicCallCommand("!클리닉 DigiMan의원")).toEqual({ name: "DigiMan의원", strict: false });
+    expect(clinicCallCommand("！クリニック DigiMan医院")).toEqual({ name: "DigiMan医院", strict: false });
+    expect(clinicCallCommand("!병원  가상 의원 ")).toEqual({ name: "가상 의원", strict: false });
+    expect(clinicCallCommand("!전화 DigiMan의원")).toEqual({ name: "DigiMan의원", strict: true });
+    expect(clinicCallCommand("！電話 DigiMan医院")).toEqual({ name: "DigiMan医院", strict: true });
+    expect(clinicCallCommand("클리닉 DigiMan의원")).toBeNull();
+    expect(clinicCallCommand("!클리닉")).toBeNull();
+    expect(sameClinicName("DigiMan 의원", "digiman의원")).toBe(true);
+    expect(sameClinicName("DigiMan의원", "DigiMan치과")).toBe(false);
+  });
+});

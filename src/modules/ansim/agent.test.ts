@@ -930,3 +930,30 @@ describe("쿠리토모 across queue workers", () => {
     expect(JSON.stringify(line.sent.at(-1)?.message)).toContain("どちらの写真ですか");
   });
 });
+
+describe("쿠리토모 call by clinic name", () => {
+  it("asks for the clinic from the rich menu and offers the call the operator prepares", async () => {
+    const card = { type: "text" as const, text: "電話しますか？ · 전화하시겠습니까?" };
+    const offerByName = vi.fn(async () => card);
+    const { agent, line } = setup(null, undefined, { clinicCalls: { offer: vi.fn(), handle: vi.fn(), offerByName } });
+    await agent.handleEvent(textEvent("menu-call", menu.call.text));
+    expect(JSON.stringify(line.sent.at(-1)?.message)).toContain("!클리닉 DigiMan의원");
+    await agent.handleEvent(textEvent("name-call", "!클리닉 DigiMan의원"));
+    expect(offerByName).toHaveBeenCalledExactlyOnceWith("user", "DigiMan의원", false);
+    expect(line.sent.at(-1)?.message).toEqual(card);
+  });
+
+  it("keeps !클리닉 as the information lookup for clinics the phone book cannot call", async () => {
+    const offerByName = vi.fn(async () => null);
+    const { agent, output } = setup(null, undefined, { clinicCalls: { offer: vi.fn(), handle: vi.fn(), offerByName } });
+    await agent.handleEvent(textEvent("clinic-command", "!클리닉 예시클리닉 서울 예시로 1"));
+    expect(offerByName).toHaveBeenCalledOnce();
+    expect(output()).toContain("심평원 자료에서 확인");
+  });
+
+  it("says calls are unavailable for !전화 when no operator can place them", async () => {
+    const { agent, line } = setup();
+    await agent.handleEvent(textEvent("name-call", "!電話 DigiMan医院"));
+    expect(JSON.stringify(line.sent.at(-1)?.message)).toContain("지금은 전화를 걸 수 없어요");
+  });
+});
