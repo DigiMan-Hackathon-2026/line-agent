@@ -382,7 +382,7 @@ type Options = {
   clinicLookup?: ClinicLookup | null;
   matching?: MatchingLookup | null;
   clinicCalls?: ClinicCallGateway;
-  businessDemoAllowed?: (userId: string) => boolean;
+  clinicDemoAllowed?: (userId: string) => boolean;
   clinicPilots?: () => Promise<ClinicPilotCatalog>;
   onPilotEvent?: (event: ClinicPilotEvent) => void;
   flexCards?: boolean;
@@ -446,7 +446,7 @@ export class AnsimAgent {
     return (await this.loadOffer(user))?.id === offer.id;
   }
 
-  welcomeMessage(resend = false, showBusinessDemos = false): LineMessage {
+  welcomeMessage(resend = false, showClinicDemo = false): LineMessage {
     const title = resend ? "どちらの写真ですか？ · 어떤 사진인가요?"
       : "韓国の薬やクリニックを確認 · 한국 약과 클리닉 확인";
     const detail = resend ? choosePhotoFirst : photoHelp;
@@ -456,7 +456,8 @@ export class AnsimAgent {
       actions: [
         { type: "button", style: "secondary", color: cardColors.mint, action: photoChoice.clinic },
         { type: "button", style: "secondary", color: cardColors.sand, action: photoChoice.drug },
-        ...(showBusinessDemos ? [clinicDemoEntry, beautyDemoEntry] : []),
+        ...(showClinicDemo ? [clinicDemoEntry] : []),
+        ...(!resend ? [beautyDemoEntry] : []),
       ],
     });
     const items = Object.values(photoChoice).map((action) => ({ type: "action" as const, action }));
@@ -483,7 +484,7 @@ export class AnsimAgent {
     const user = event.source.userId;
     const clinicDemo = clinicDemoStage(text, data);
     const beautyDemo = beautyDemoRequest(text, data);
-    if ((clinicDemo || beautyDemo) && !this.options.businessDemoAllowed?.(user)) return;
+    if (clinicDemo && !this.options.clinicDemoAllowed?.(user)) return;
     const clinicRetake = data === clinicRetakeData;
     const choice = text === photoActions.clinic.text || data === photoChoice.clinic.data || clinicRetake ? "clinic"
       : text === photoActions.drug.text || data === photoChoice.drug.data ? "drug" : null;

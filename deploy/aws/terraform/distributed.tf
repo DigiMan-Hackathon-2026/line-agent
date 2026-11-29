@@ -42,7 +42,7 @@ variable "beauty_booking_liff_url" {
 }
 
 variable "business_demo_user_sha256" {
-  description = "Optional SHA-256 of the LINE user allowed to open the two business demos."
+  description = "Optional SHA-256 of the LINE user allowed to open the clinic business demo."
   type        = string
   sensitive   = true
   default     = null

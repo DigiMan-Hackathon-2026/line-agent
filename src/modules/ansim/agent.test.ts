@@ -28,7 +28,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Partial<Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "businessDemoAllowed" | "clock" | "state" | "clinicSelect" | "clinicPilots" | "onPilotEvent">>) {
+  photos?: Partial<Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "clinicDemoAllowed" | "clock" | "state" | "clinicSelect" | "clinicPilots" | "onPilotEvent">>) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -77,7 +77,7 @@ it("runs the clinic demo for the permitted user without a real call or pilot eve
   const clinicCalls = { offer: vi.fn(), handle: vi.fn(), offerByName: vi.fn() };
   const onPilotEvent = vi.fn();
   const { agent, line, output } = setup(null, null, {
-    flexCards: true, businessDemoAllowed: (id) => id === "user", clinicCalls, onPilotEvent,
+    flexCards: true, clinicDemoAllowed: (id) => id === "user", clinicCalls, onPilotEvent,
   });
   expect(JSON.stringify(agent.welcomeMessage())).not.toContain("병원 안내 데모");
   expect(JSON.stringify(agent.welcomeMessage(false, true))).toContain("병원 안내 데모");
@@ -109,12 +109,10 @@ it("completes and cancels a booking from LINE cards, with a shop settlement exam
   const clinicCalls = { offer: vi.fn(), handle: vi.fn(), offerByName: vi.fn() };
   const onPilotEvent = vi.fn();
   const { agent, line } = setup(null, null, {
-    flexCards: true, businessDemoAllowed: (id) => id === "user", clinicCalls, onPilotEvent,
+    flexCards: true, clinicCalls, onPilotEvent,
   });
-  expect(JSON.stringify(agent.welcomeMessage())).not.toContain("퍼스널컬러 예약 데모");
-  expect(JSON.stringify(agent.welcomeMessage(false, true))).toContain("퍼스널컬러 예약 데모");
-  await agent.handleEvent(chooseDrug("beauty-other", "ansim-beauty-demo:settlement", "other"));
-  expect(line.sent).toHaveLength(0);
+  expect(JSON.stringify(agent.welcomeMessage())).toContain("퍼스널컬러 예약 데모");
+  expect(JSON.stringify(agent.welcomeMessage(true))).not.toContain("퍼스널컬러 예약 데모");
 
   await agent.handleEvent(textEvent("beauty-start", "!퍼스널컬러데모"));
   const latest = () => line.sent.at(-1)!.message;
@@ -170,10 +168,32 @@ it("completes and cancels a booking from LINE cards, with a shop settlement exam
   expect(onPilotEvent).not.toHaveBeenCalled();
 });
 
+it("lets unrelated LINE users open their own beauty demo without the clinic tester permission", async () => {
+  const { agent, line } = setup(null, null, { clinicDemoAllowed: () => false });
+  const response = () => line.sent.at(-1)!.message;
+  await agent.handleEvent(textEvent("beauty-first-open", "!퍼스널컬러데모"));
+  const firstShop = candidateActions(response())[0];
+  await agent.handleEvent(chooseDrug("beauty-first-shop", firstShop.data));
+  expect(JSON.stringify(response())).toContain("메뉴 선택");
+
+  const guest = { type: "user" as const, userId: "other" };
+  await agent.handleEvent({ ...textEvent("beauty-second-open", "!カラー診断デモ"), source: guest });
+  expect(JSON.stringify(response())).toContain("숍 선택");
+  const secondShop = candidateActions(response())[0];
+  expect(secondShop.data).not.toBe(firstShop.data);
+  await agent.handleEvent(chooseDrug("beauty-wrong-session", firstShop.data, guest.userId));
+  expect(JSON.stringify(response())).toContain("숍 선택");
+  await agent.handleEvent(chooseDrug("beauty-second-shop", secondShop.data, guest.userId));
+  expect(JSON.stringify(response())).toContain("메뉴 선택");
+  const replies = line.sent.length;
+  await agent.handleEvent({ ...textEvent("beauty-guest-clinic", "!클리닉데모"), source: guest });
+  expect(line.sent).toHaveLength(replies);
+});
+
 it("resumes a beauty demo across workers and opens a new session after expiry", async () => {
   const state = new MemoryUserStateStore();
   let now = "2026-11-28T00:00:00Z";
-  const options = { businessDemoAllowed: () => true, state, clock: () => now };
+  const options = { state, clock: () => now };
   const first = setup(null, null, options);
   await first.agent.handleEvent(chooseDrug("older-card", "ansim-beauty-demo:slots"));
   const shop = candidateActions(first.line.sent[0].message)[0];
