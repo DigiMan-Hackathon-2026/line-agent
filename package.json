@@ -56,6 +56,7 @@
     "tesseract.js": "7.0.0"
   },
   "devDependencies": {
+    "@line/bot-sdk": "^11.4.0",
     "@playwright/test": "1.65.1",
     "@tailwindcss/postcss": "4.3.3",
     "@types/node": "24.19.2",
@@ -67,6 +68,7 @@
     "eslint-config-next": "16.4.6",
     "postcss": "8.5.33",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "5.9.3",
     "vitest": "5.1.1"
   }

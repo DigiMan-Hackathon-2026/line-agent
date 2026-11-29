@@ -19,6 +19,8 @@ export type LineAgentConfig = {
   kat: { apiKey: string; from: string; apiUrl: string; groupId: string | null } | null;
   bridge: { host: string; secret: string } | null;
   simulatorEnabled: boolean;
+  /** JSON-lines webhook log path for device verification; null when off. */
+  eventLog: string | null;
   demoNow: string | null;
   /** Demo: after-booking reminders this many seconds (and twice that) after the booking; null = real times. */
   reminderDemoSeconds: number | null;
@@ -92,6 +94,8 @@ export function readLineAgentConfig(env: Readonly<Record<string, string | undefi
     kat,
     bridge,
     simulatorEnabled: !production && (appEnv === "local" || appEnv === "test" || value("LINE_AGENT_SIMULATOR") === "1"),
+    // Device verification only: user text lands in this file, so production never writes it.
+    eventLog: production ? null : value("LINE_EVENT_LOG"),
     demoNow: demoNow && !Number.isNaN(Date.parse(demoNow)) ? new Date(demoNow).toISOString() : null,
     bridgePort: Number(value("VOICE_BRIDGE_PORT") ?? 8787) || 8787,
     reminderDemoSeconds: Number(value("LINE_AGENT_REMINDER_DEMO_SECONDS")) > 0 ? Number(value("LINE_AGENT_REMINDER_DEMO_SECONDS")) : null,

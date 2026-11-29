@@ -6,6 +6,7 @@ LINE에 클리닉 광고와 약 포장 사진을 보내면 심평원·식약처 
 
 - [쿠리토모 실행·검증 안내](docs/ANSIM_RUNBOOK.md)
 - [클리닉 유료 파일럿](docs/CLINIC_B2B_PILOT.md)
+- [광고·추천 기획 (도움말 추천, 매일 광고 broadcast)](docs/B2B_ADS_PLAN_v0.1.md)
 - [KAT 음성 중계와 로컬 통화 리허설](docs/LINE_AGENT_RUNBOOK.md)
 - [관리자 대시보드 · AI 전화 번호부](docs/ADMIN_DASHBOARD.md)
 - [분산 운영 구조 · 웹훅·큐·워커·통화 서비스](docs/DISTRIBUTED_RUNTIME.md)

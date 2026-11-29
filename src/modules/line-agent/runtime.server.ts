@@ -10,12 +10,14 @@ import { ReplyFallbackGateway } from "./line/reply-fallback";
 import { ansimImageReader } from "../ansim/ocr.server";
 import { ansimReporter } from "../ansim/telemetry.server";
 import type { Trace } from "../ansim/telemetry";
-import { clinicCatalog, clinicPilotCatalog, kusuriLookup } from "../ansim/adapters.server";
+import { clinicCatalog, clinicPilotCatalog, kusuriLookup, sponsorCatalog } from "../ansim/adapters.server";
 import { drugDetailLiffId } from "../ansim/drug-info";
 import { CallBoard } from "./call-board";
 import { readLineAgentConfig, type LineAgentConfig } from "./config";
 import { LineMessagingClient, RecordingLineGateway, type LineGateway } from "./line/client";
 import type { LineMessage } from "./line/types";
+import { appendJsonLine, withEventLog } from "./line/event-log";
+import { adBroadcaster, dailyAdBroadcast, parseBroadcastTime } from "../ads/broadcast";
 import { getRuntimeDatabasePool } from "../../db/runtime.server";
 import { PostgresAgentStore } from "./postgres-store";
 import { fetchLineImage, readImageText } from "./ocr.server";
@@ -271,6 +273,16 @@ function createRuntime(): LineAgentRuntime {
     ? clinicCallProxy(clinicCallToken, clinicCallOperatorUrl(process.env.ANSIM_CLINIC_CALL_URL)) : undefined;
   const clinics = clinicCatalog(process.env.ANSIM_CLINIC_CATALOG);
   const clinicPilots = clinicPilotCatalog(process.env.ANSIM_CLINIC_PILOT_FILE);
+  const sponsors = sponsorCatalog(process.env.ANSIM_SPONSORS);
+  // Sponsored broadcast to every friend: the demo trigger phrase, and once a day (local runs only: one process, one timer).
+  const sendAd = sponsors ? adBroadcaster({ line: realLine, sponsors, clock, flex: process.env.ANSIM_CARD_STYLE === "flex" }) : null;
+  const adTriggerPhrase = process.env.ANSIM_AD_TRIGGER?.trim();
+  const adTrigger = sendAd && adTriggerPhrase ? { phrase: adTriggerPhrase, send: sendAd } : undefined;
+  const adTime = parseBroadcastTime(process.env.ANSIM_AD_BROADCAST_AT);
+  if (sendAd && adTime && config.appEnv !== "production") {
+    const daily = dailyAdBroadcast(adTime, sendAd, () => log("ansim.ad_broadcast_failed", {}));
+    setInterval(() => void daily.tick(new Date().toISOString()), 30_000).unref();
+  }
   const clinicDemoUserId = process.env.ANSIM_CLINIC_DEMO_USER_ID?.trim() || null;
   const clinicDemoUserHash = process.env.ANSIM_CLINIC_DEMO_USER_SHA256?.trim() || null;
   const drugs = kusuriLookup(process.env.ANSIM_KUSURI_URL);
@@ -299,27 +311,32 @@ function createRuntime(): LineAgentRuntime {
   }
   const clinicSelect = kurinikkuSelect(process.env.ANSIM_KURINIKKU_URL, process.env.ANSIM_KURINIKKU_TOKEN);
   // Real LINE replies fall back to a push when the token is too old or refused.
-  const lineReplies = new ReplyFallbackGateway(realLine, Date.now, (reason) => log("line.reply_pushed", { reason }));
   const ansimOptions = (line: LineGateway, loadImage: (id: string, trace: Trace) => Promise<Buffer | null>) => ({
-    line, store, clock, clinics, drugs, clinicLookup, matching, clinicPhoto, drugPhoto, loadImage, clinicSelect, clinicPilots,
+    line, store, clock, clinics, drugs, clinicLookup, matching, clinicPhoto, drugPhoto, loadImage, clinicSelect, clinicPilots, sponsors,
     async readImage(id: string, trace: Trace, loaded?: Buffer) {
       const image = loaded ?? await loadImage(id, trace);
       return image ? trace.step("ocr", () => readPrivateImage(image), (result) => result ? "ok" : "empty") : null;
     },
   });
+  // verify-bot: with LINE_EVENT_LOG set (never in production) each event and its reply land in a JSON-lines log.
+  const lineAgent = (line: LineGateway) => {
+    const replies = new ReplyFallbackGateway(line, Date.now, (reason) => log("line.reply_pushed", { reason }));
+    return withReplyFallback(replies, new AnsimAgent({
+      ...ansimOptions(replies, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
+      clinicDemoAllowed: (userId) => userId === clinicDemoUserId
+        || (clinicDemoUserHash !== null && createHash("sha256").update(userId).digest("hex") === clinicDemoUserHash),
+      adTrigger,
+      drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report, state: userState,
+      onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: false }),
+    }));
+  };
   const photoSimulator = process.env.ANSIM_SIMULATOR === "photos"
     ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true,
       clinicDemoAllowed: () => true,
       onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: true }), }) : null;
   const runtime: LineAgentRuntime = {
     config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, clinicCalls, clinicCallToken, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
-    lineEvents: withReplyFallback(lineReplies, new AnsimAgent({
-      ...ansimOptions(lineReplies, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
-      clinicDemoAllowed: (userId) => userId === clinicDemoUserId
-        || (clinicDemoUserHash !== null && createHash("sha256").update(userId).digest("hex") === clinicDemoUserHash),
-      drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report, state: userState,
-      onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: false }),
-    })),
+    lineEvents: config.eventLog ? withEventLog(realLine, lineAgent, appendJsonLine(config.eventLog)) : lineAgent(realLine),
     simulatorEvents: photoSimulator ?? simulator,
     simulatorWelcome: photoSimulator?.welcomeMessage(false, true),
   };

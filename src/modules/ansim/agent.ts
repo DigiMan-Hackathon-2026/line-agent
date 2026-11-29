@@ -11,6 +11,8 @@ import { beautyDemoEntry, beautyDemoReply, beautyDemoRequest } from "./beauty-de
 import { clinicDemoEntry, clinicDemoReply, clinicDemoStage } from "./clinic-demo";
 import { clinicPilotReply, clinicPilotRequest, type ClinicPilotCatalog, type ClinicPilotEvent } from "./clinic-pilot";
 import { Trace, type Outcome, type Reporter } from "./telemetry";
+import { activeSponsors, RECOMMEND_TEXT, recommendAction, recommendMessage, type Sponsor } from "../ads/recommend";
+import { retryKeyFor } from "../ads/broadcast";
 import { MemoryUserStateStore, type UserStateStore } from "./user-state";
 
 type ClinicReference = { url: string; checkedAt: string };
@@ -385,6 +387,10 @@ type Options = {
   clinicDemoAllowed?: (userId: string) => boolean;
   clinicPilots?: () => Promise<ClinicPilotCatalog>;
   onPilotEvent?: (event: ClinicPilotEvent) => void;
+  /** Sponsored recommendations behind the help reply; unset hides them. */
+  sponsors?: () => Promise<Sponsor[]>;
+  /** Demo: this exact text broadcasts the sponsored card to every friend right away. */
+  adTrigger?: { phrase: string; send: (retryKey: string) => Promise<void> };
   flexCards?: boolean;
   drugDetailLiffId?: string | null;
   /** Where per-user state lives; shared storage when several workers read the event queue. */
@@ -450,6 +456,7 @@ export class AnsimAgent {
     const title = resend ? "どちらの写真ですか？ · 어떤 사진인가요?"
       : "韓国の薬やクリニックを確認 · 한국 약과 클리닉 확인";
     const detail = resend ? choosePhotoFirst : photoHelp;
+    const recommend = !resend && Boolean(this.options.sponsors);
     if (this.options.flexCards) return ansimCard({
       tone: "guide", title, detail,
       ...(!resend ? { eyebrow: `${branding.ja} · ${branding.ko}` } : {}),
@@ -458,9 +465,10 @@ export class AnsimAgent {
         { type: "button", style: "secondary", color: cardColors.sand, action: photoChoice.drug },
         ...(showClinicDemo ? [clinicDemoEntry] : []),
         ...(!resend ? [beautyDemoEntry] : []),
+        ...(recommend ? [{ type: "button" as const, style: "link" as const, height: "sm" as const, color: cardColors.forest, action: recommendAction }] : []),
       ],
     });
-    const items = Object.values(photoChoice).map((action) => ({ type: "action" as const, action }));
+    const items = [...Object.values(photoChoice), ...(recommend ? [recommendAction] : [])].map((action) => ({ type: "action" as const, action }));
     return { type: "text", text: `${title.replace(" · ", "\n")}\n\n${detail}`, quickReply: { items } };
   }
 
@@ -507,6 +515,22 @@ export class AnsimAgent {
         : beautyDemo ? await beautyDemoReply(this.state, user, beautyDemo, this.options.clock()) : null;
       if (demoReply) {
         await trace.step("reply", () => this.options.line.reply(event.replyToken, [demoReply]));
+        outcome = "help";
+        return;
+      }
+      const adTrigger = this.options.adTrigger;
+      if (adTrigger && text === adTrigger.phrase && this.options.clinicDemoAllowed?.(user)) {
+        const sent = await adTrigger.send(retryKeyFor(`ansim-ad-trigger:${event.webhookEventId}`)).then(() => true, () => false);
+        await trace.step("reply", () => this.options.line.reply(event.replyToken, [message(sent
+          ? "広告メッセージを全員に配信しました。\n\n광고 메시지를 모든 친구에게 보냈어요."
+          : "広告を配信できませんでした。\n\n광고를 보내지 못했어요.")]));
+        outcome = sent ? "ok" : "unavailable";
+        return;
+      }
+      if (this.options.sponsors && text === RECOMMEND_TEXT) {
+        const sponsors = await this.options.sponsors().catch(() => []);
+        const reply = recommendMessage(activeSponsors(sponsors, this.options.clock()), this.options.flexCards ?? false);
+        await trace.step("reply", () => this.options.line.reply(event.replyToken, [reply]));
         outcome = "help";
         return;
       }

@@ -14,6 +14,12 @@ describe("readLineAgentConfig", () => {
     expect(config).toMatchObject({ calls: "off", simulatorEnabled: false });
   });
 
+  it("writes the webhook event log only when asked and never in production", () => {
+    expect(readLineAgentConfig({ APP_ENV: "local" }, secret).eventLog).toBeNull();
+    expect(readLineAgentConfig({ APP_ENV: "local", LINE_EVENT_LOG: "logs/webhook.jsonl" }, secret).eventLog).toBe("logs/webhook.jsonl");
+    expect(readLineAgentConfig({ APP_ENV: "production", LINE_AGENT_KEY_SECRET: "k".repeat(32), LINE_EVENT_LOG: "logs/webhook.jsonl" }, secret).eventLog).toBeNull();
+  });
+
   it("requires a key secret in production", () => {
     expect(() => readLineAgentConfig({ APP_ENV: "production" }, secret)).toThrow();
   });
