@@ -19,6 +19,8 @@ clang -fmodules -framework Foundation -framework Vision scripts/ansim/vision-ocr
 
 `ANSIM_SIMULATOR=photos`로 실행하고 `/dev/line-agent`를 열면 첫 이용 안내와 `광고 찍기`, `약 포장 찍기`, `전화하기`, `사용법`을 확인할 수 있다. 클리닉 후보가 여러 곳이면 이름과 주소를 보고 지점을 고른다. 선택한 지점의 공식 정보 카드에서 심평원 기록을 열 수 있다. 광고에서 주소가 잘렸다면 `광고 다시 찍기`로 같은 모드에서 새 사진을 보낸다. 약품 공식 정보 카드에서 제품명을 누르면 같은 스타일의 상세 화면이 열리고, `닫기`를 누르면 보던 카드로 돌아온다. 카드와 상세 화면의 식약처 링크를 각각 확인할 수 있다.
 
+첫 카드의 `병원 안내 데모`를 누르거나 `!클리닉데모` 또는 `!医院デモ`를 보내면 가상의 DigiMan 의원 광고 확인 결과에서 통역 시간 문의, AI 통화 결과 예시, 병원 문의, 병원용 월간 리포트까지 볼 수 있다. 모든 카드에 시연용 표시가 붙는다. 전화, 문의 전송, 결제, 파일럿 실적 집계는 발생하지 않는다. 전용 LINE 채팅에서 보려면 처리 환경의 `ANSIM_CLINIC_DEMO_USER_ID`에 시연자 한 명의 LINE 사용자 ID를 설정하고 같은 명령을 개인 채팅으로 보낸다.
+
 LINE에서 상세 화면을 연결할 때는 LIFF 앱의 엔드포인트 URL을 앱의 HTTPS `/drug-info`로 지정하고 발급받은 기본 LIFF URL을 `ANSIM_DRUG_DETAIL_LIFF_URL`에 설정한다. 링크에는 식약처 공개 품목코드만 전달한다. LINE 안에서 `닫기`는 LIFF 창을 닫고 원래 대화로 돌아간다. 설정을 비워 두면 LINE 카드는 기존처럼 공식 정보를 카드에 바로 표시한다. 로컬 시뮬레이터는 LIFF 등록 없이 동작한다.
 
 메뉴 이미지만 렌더링하려면 `node scripts/line/setup-rich-menu.mjs --dry-run menu.png`를 실행한다. LINE 웹훅에서 Flex 응답을 사용하려면 배포 환경에 `ANSIM_CARD_STYLE=flex`가 필요하다. LINE 채팅 하단에 메뉴를 띄우려면 해당 공식 계정에서 메뉴를 별도로 등록해야 한다.

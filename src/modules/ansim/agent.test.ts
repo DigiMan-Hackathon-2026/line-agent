@@ -27,7 +27,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
+  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "clinicDemoAllowed" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -71,6 +71,38 @@ function candidateActions(message: LineMessage) {
 function chooseDrug(id: string, data: string, userId = "user"): LineEvent {
   return { ...image(id), source: { type: "user", userId }, type: "postback", postback: { data } };
 }
+
+it("runs the clinic demo for the permitted user without a real call or pilot event", async () => {
+  const clinicCalls = { offer: vi.fn(), handle: vi.fn(), offerByName: vi.fn() };
+  const onPilotEvent = vi.fn();
+  const { agent, line, output } = setup(null, null, {
+    flexCards: true, clinicDemoAllowed: (id) => id === "user", clinicCalls, onPilotEvent,
+  });
+  expect(JSON.stringify(agent.welcomeMessage())).not.toContain("병원 안내 데모");
+  expect(JSON.stringify(agent.welcomeMessage(false, true))).toContain("병원 안내 데모");
+  await agent.handleEvent(chooseDrug("demo-other", "ansim-clinic-demo:report", "other"));
+  expect(line.sent).toHaveLength(0);
+
+  await agent.handleEvent(textEvent("demo-start", "!클리닉데모"));
+  for (const [index, expected] of ["interpret", "result", "contact", "report"].entries()) {
+    const message = line.sent.at(-1)!.message;
+    const actions = candidateActions(message);
+    expect(actions).toHaveLength(1);
+    expect(actions[0].data).toBe(`ansim-clinic-demo:${expected}`);
+    const event = chooseDrug(`demo-step-${index}`, actions[0].data);
+    await agent.handleEvent(event);
+    await agent.handleEvent(event);
+  }
+  expect(line.sent).toHaveLength(5);
+  expect(output()).toContain("DigiMan 의원");
+  expect(output()).toContain("병원용 월간 리포트");
+  expect(JSON.stringify(line.sent[2].message)).toContain("오후 3시부터 5시까지");
+  expect(JSON.stringify(line.sent[4].message)).toContain("59만 원");
+  expect(clinicCalls.offer).not.toHaveBeenCalled();
+  expect(clinicCalls.handle).not.toHaveBeenCalled();
+  expect(clinicCalls.offerByName).not.toHaveBeenCalled();
+  expect(onPilotEvent).not.toHaveBeenCalled();
+});
 
 describe("clinic pilot", () => {
   const clinic = {
