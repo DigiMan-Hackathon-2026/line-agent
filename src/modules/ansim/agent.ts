@@ -7,6 +7,7 @@ import { formatDrugInfo, officialDrugUrl, type DrugCandidate, type DrugInfo } fr
 import branding from "./branding.json";
 import menu from "./menu.json";
 import { CLINIC_CALL_DATA, type ClinicCallGateway } from "./clinic-calls";
+import { clinicPilotReply, clinicPilotRequest, type ClinicPilotCatalog, type ClinicPilotEvent } from "./clinic-pilot";
 import { Trace, type Outcome, type Reporter } from "./telemetry";
 import { MemoryUserStateStore, type UserStateStore } from "./user-state";
 
@@ -378,6 +379,8 @@ type Options = {
   clinicLookup?: ClinicLookup | null;
   matching?: MatchingLookup | null;
   clinicCalls?: ClinicCallGateway;
+  clinicPilots?: () => Promise<ClinicPilotCatalog>;
+  onPilotEvent?: (event: ClinicPilotEvent) => void;
   flexCards?: boolean;
   drugDetailLiffId?: string | null;
   /** Where per-user state lives; shared storage when several workers read the event queue. */
@@ -478,7 +481,8 @@ export class AnsimAgent {
     const candidateSelection = data?.startsWith("ansim-drug:") ? data : null;
     const clinicSelection = data?.startsWith("ansim-clinic:") ? data : null;
     const clinicCall = data?.startsWith(CLINIC_CALL_DATA) ? data : null;
-    if (event.type === "postback" && !choice && !candidateSelection && !clinicSelection && !clinicCall) return;
+    const pilot = this.options.clinicPilots && clinicPilotRequest(text, data);
+    if (event.type === "postback" && !choice && !candidateSelection && !clinicSelection && !clinicCall && !pilot) return;
     const trace = new Trace(this.options.report);
     const start = performance.now();
     trace.mark("received", "ok");
@@ -487,6 +491,21 @@ export class AnsimAgent {
       const claimed = await trace.step("deduplication", () => this.options.store.claimEvent(event.webhookEventId, this.options.clock()), (result) => result ? "ok" : "duplicate");
       if (!claimed) {
         outcome = "duplicate";
+        return;
+      }
+      if (pilot && this.options.clinicPilots) {
+        const catalog = await this.options.clinicPilots().catch(() => null);
+        if (!catalog) {
+          await trace.step("reply", () => this.options.line.reply(event.replyToken, [message(
+            "来院案内を読み込めませんでした。\n少し待ってから、元のリンクを開き直してください。\n\n방문 안내를 불러오지 못했어요.\n잠시 뒤 원래 링크를 다시 열어 주세요.",
+          )]));
+          outcome = "retry";
+          return;
+        }
+        const reply = clinicPilotReply(catalog, pilot, this.options.clock(), this.options.flexCards ?? false);
+        await trace.step("reply", () => this.options.line.reply(event.replyToken, [reply.message]));
+        if (reply.measurement) this.options.onPilotEvent?.(reply.measurement);
+        outcome = reply.measurement?.result === "shown" ? "ok" : "help";
         return;
       }
       const query = textLookup(text);

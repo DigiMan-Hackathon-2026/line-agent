@@ -3,6 +3,7 @@ import { RecordingLineGateway } from "../line-agent/line/client";
 import type { FlexComponent, LineAction, LineEvent, LineMessage } from "../line-agent/line/types";
 import { MemoryAgentStore } from "../line-agent/store";
 import { kusuriLookup } from "./adapters.server";
+import { parseClinicPilots } from "./clinic-pilot";
 import { AnsimAgent, type DrugLookup, type MatchingLookup } from "./agent";
 import { drugDetailLiffId, formatDrugInfo } from "./drug-info";
 import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup, kurinikkuSelect } from "./matching.server";
@@ -26,7 +27,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "clinicSelect">) {
+  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -70,6 +71,59 @@ function candidateActions(message: LineMessage) {
 function chooseDrug(id: string, data: string, userId = "user"): LineEvent {
   return { ...image(id), source: { type: "user", userId }, type: "postback", postback: { data } };
 }
+
+describe("clinic pilot", () => {
+  const clinic = {
+    slug: "demo-clinic",
+    name: { ja: "デモ医院", ko: "데모 의원" },
+    hours: { ja: "平日10時から18時までです。", ko: "평일 오전 10시부터 오후 6시까지예요." },
+    arrival: { ja: "受付で予約時の名前をお伝えください。", ko: "접수처에서 예약 이름을 말씀해 주세요." },
+    interpreting: {
+      date: "2026-11-28",
+      answer: { ja: "日本語通訳を利用できます。", ko: "일본어 통역을 이용할 수 있어요." },
+    },
+    contactUrl: "https://example.com/contact",
+  };
+  it("opens a clinic from the LINE link, replies in both languages, and counts each accepted event once", async () => {
+    const onPilotEvent = vi.fn();
+    const { agent, line } = setup(null, null, {
+      clinicPilots: async () => parseClinicPilots([clinic]), flexCards: true, onPilotEvent,
+    });
+    await agent.handleEvent(textEvent("pilot-start", "!来院案内 demo-clinic"));
+    const actions = candidateActions(line.sent[0].message);
+    expect(actions.map(({ data }) => data)).toContain("ansim-pilot:demo-clinic:interpreting");
+
+    const interpreting = chooseDrug("pilot-interpreting", "ansim-pilot:demo-clinic:interpreting");
+    await agent.handleEvent(interpreting);
+    await agent.handleEvent(interpreting);
+    expect(JSON.stringify(line.sent[1].message)).toContain("日本語通訳を利用できます");
+    expect(JSON.stringify(line.sent[1].message)).toContain("일본어 통역을 이용할 수 있어요");
+    expect(onPilotEvent.mock.calls.map(([event]) => event)).toEqual([
+      { slug: "demo-clinic", topic: "start", result: "shown" },
+      { slug: "demo-clinic", topic: "interpreting", result: "shown" },
+    ]);
+  });
+
+  it("does not present stale interpreting hours as current and offers the approved contact", async () => {
+    const onPilotEvent = vi.fn();
+    const { agent, line } = setup(null, null, {
+      clinicPilots: async () => parseClinicPilots([{ ...clinic, interpreting: { ...clinic.interpreting, date: "2026-11-27" } }]),
+      onPilotEvent,
+    });
+    await agent.handleEvent(chooseDrug("pilot-stale", "ansim-pilot:demo-clinic:interpreting"));
+    expect(line.sent[0].message).toMatchObject({
+      type: "text", text: expect.stringContaining("오늘 통역 시간을 아직 확인하지 못했어요"),
+    });
+    await agent.handleEvent(chooseDrug("pilot-staff", "ansim-pilot:demo-clinic:staff"));
+    expect(line.sent[1].message.quickReply?.items[0].action).toMatchObject({ type: "uri", uri: "https://example.com/contact" });
+    expect(onPilotEvent.mock.calls.map(([event]) => event.result)).toEqual(["unconfirmed", "staff_requested"]);
+  });
+
+  it("rejects duplicate clinic slugs and non-HTTPS contact links", () => {
+    expect(() => parseClinicPilots([clinic, clinic])).toThrow(/unique/);
+    expect(() => parseClinicPilots([{ ...clinic, contactUrl: "http://example.com" }])).toThrow(/HTTPS/);
+  });
+});
 
 describe("쿠리토모 LINE flow", () => {
   it("links the verified drug title to its LIFF detail while preserving the MFDS source", async () => {
