@@ -6,6 +6,7 @@ import type { TranscriptTurn } from "../line-agent/outcome";
 import type { Queryable } from "../line-agent/postgres-store";
 import { CallPlacementRejected, type CallFinished } from "../line-agent/telephony";
 import type { Clinic } from "./agent";
+import branding from "./branding.json";
 import { ansimCard, cardColors } from "./cards";
 
 export const CLINIC_CALL_PREFIX = "clinic-";
@@ -48,8 +49,8 @@ function status(text: string): LineMessage {
 }
 
 export function clinicCallInstructions(): string {
-  return `당신은 도레도레 AI 안내입니다. 한국어로 짧고 공손하게 말하세요.
-첫마디는 "안녕하세요, 도레도레 AI 안내입니다. 오늘 일본어 통역을 이용할 수 있는 시간이 있을까요?"입니다.
+  return `당신은 ${branding.ko} AI 안내입니다. 한국어로 짧고 공손하게 말하세요.
+첫마디는 "안녕하세요, ${branding.ko} AI 안내입니다. 오늘 일본어 통역을 이용할 수 있는 시간이 있을까요?"입니다.
 이 통화에서는 오늘의 일본어 통역 가능 시간만 확인하세요. 예약이나 변경을 요청하지 마세요. 사람의 이름, 전화번호, 증상, 치료 관련 정보는 묻거나 말하지 마세요.
 직원이 오늘 통역 가능 시간을 분명히 말하면 "${RECAP}: 오전 10시부터 오후 6시까지입니다. 맞을까요?"와 같은 형식으로 지금부터 이용 가능한 가장 이른 한 구간만 복창하세요. 모르는 시간과 조건은 추측하지 마세요. 오전·오후를 둘 다 말하세요.
 오늘 통역을 전혀 이용할 수 없다는 답을 받으면 "${RECAP}: ${NO_INTERPRETER}입니다. 맞을까요?"라고 복창하세요.

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { cardColors, DRUG_DETAIL_LABEL, DRUG_INFO_LABEL } from "../../../modules/ansim/cards";
+import branding from "../../../modules/ansim/branding.json";
+import { mentionsBot } from "../../../modules/line-agent/bot-address";
 import ansimMenu from "../../../modules/ansim/menu.json";
 import { closeDrugDetailClass, closeDrugDetailLabel, DrugDetailHeader } from "../../drug-info/detail-header";
 
@@ -100,7 +102,7 @@ export function LineAgentSimulator({ calls, token, photoTitle, welcome }: { call
   async function send(payload: { text?: string; data?: string; image?: string }, shown: string | null) {
     setBusy(true);
     if (shown !== null) setMine((list) => [...list, { at: new Date().toISOString(), text: shown, user }]);
-    const text = payload.text && group && !/ココソウル|코코서울/.test(payload.text) ? `ココソウル ${payload.text}` : payload.text;
+    const text = payload.text && group && !mentionsBot(payload.text) ? `${branding.ja} ${payload.text}` : payload.text;
     await fetch("/api/v1/dev/line-agent", { method: "POST", headers: { "content-type": "application/json", ...(token ? { "x-simulator-token": token } : {}) }, body: JSON.stringify({ session, user, group, ...payload, text }) });
     await refresh();
     setBusy(false);
@@ -133,7 +135,7 @@ export function LineAgentSimulator({ calls, token, photoTitle, welcome }: { call
   return (
     <main className={`mx-auto flex max-w-md flex-col ${photos ? "h-dvh bg-[#E9EFE7]" : "min-h-screen bg-[#8cabd9]/30"}`}>
       <header className={`sticky top-0 z-10 space-y-2 p-3 text-white ${photos ? "bg-[#193b30]" : "bg-[#455f54]"}`}>
-        <h1 className="text-base font-bold">{photoTitle ?? "LINE 秘書シミュレーター · LINE 비서 시뮬레이터"}</h1>
+        <h1 className="text-base font-bold">{photoTitle ?? `LINE 秘書シミュレーター · ${branding.ja} · ${branding.ko}`}</h1>
         <p className="text-xs opacity-90">
           <a href="/dev/line-agent" className="underline">新しい会話 · 새 대화</a>
         </p>

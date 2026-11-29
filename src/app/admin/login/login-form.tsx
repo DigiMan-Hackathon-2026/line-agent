@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import branding from "@/modules/ansim/branding.json";
 import { signIn } from "./actions";
 
 export function LoginForm() {
@@ -8,7 +9,7 @@ export function LoginForm() {
   return (
     <form action={action} className="admin-card mx-auto mt-24 grid max-w-sm gap-4 p-6">
       <div>
-        <p className="admin-eyebrow">도레도레 운영</p>
+        <p className="admin-eyebrow">{branding.ko} 운영</p>
         <h1 className="text-xl font-bold">관리자 로그인</h1>
       </div>
       <label className="grid gap-1.5 text-sm font-semibold">

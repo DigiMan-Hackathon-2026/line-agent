@@ -7,10 +7,10 @@
 | 서비스 | 컨테이너 | 하는 일 | 태스크 수 |
 | --- | --- | --- | --- |
 | `doredore-web` | line | LINE 웹훅 서명을 확인하고 이벤트를 SQS FIFO 큐에 넣은 뒤 200 응답 | 2~4 (CPU 60%) |
-| `doredore-worker` | worker, clinic, drug, matching, monitor | 큐를 읽어 찍으면 안심 에이전트를 실행 | 2~6 (CPU 60%, 대기 이벤트 10개) |
+| `doredore-worker` | worker, clinic, drug, matching, monitor | 큐를 읽어 쿠리토모 에이전트를 실행 | 2~6 (CPU 60%, 대기 이벤트 10개) |
 | `doredore-call` | operator, voice | KAT 발신, 통화 결과, 관리자 화면, GPT-Live 음성 중계 | 1~2 (CPU 60%) |
 
-![도레도레 AWS 구성도: CloudFront, 내부 ALB, 2a·2c에 나뉜 web·worker·call 서비스, SQS 큐, Multi-AZ RDS](images/doredore-aws-architecture.png)
+![쿠리토모 AWS 구성도: CloudFront, 내부 ALB, 2a·2c에 나뉜 web·worker·call 서비스, SQS 큐, Multi-AZ RDS](images/doredore-aws-architecture.png)
 
 ## 이벤트가 흐르는 길
 

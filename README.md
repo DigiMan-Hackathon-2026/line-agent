@@ -1,22 +1,22 @@
-# 찍으면 안심 · LINE Agent
+# 쿠리토모 · LINE Agent
 
 **한국어** | [日本語](README.ja.md)
 
 LINE에 클리닉 광고와 약 포장 사진을 보내면 심평원·식약처 자료와 현장에서 쓸 한국어 질문을 받을 수 있습니다.
 
-- [찍으면 안심 실행·검증 안내](docs/ANSIM_RUNBOOK.md)
+- [쿠리토모 실행·검증 안내](docs/ANSIM_RUNBOOK.md)
 - [KAT 음성 중계와 로컬 통화 리허설](docs/LINE_AGENT_RUNBOOK.md)
 - [관리자 대시보드 · AI 전화 번호부](docs/ADMIN_DASHBOARD.md)
 - [분산 운영 구조 · 웹훅·큐·워커·통화 서비스](docs/DISTRIBUTED_RUNTIME.md)
 - [통화 연결 검증 스파이크](spikes/call/README.md)
 
-공개 LINE 웹훅은 찍으면 안심을 실행합니다. `/dev/line-agent`와 `/dev/line-agent/console`은 로컬 리허설에 사용합니다. 이 리허설에서는 식당 예약 시나리오를 테스트 데이터로 사용합니다.
+공개 LINE 웹훅은 쿠리토모를 실행합니다. `/dev/line-agent`와 `/dev/line-agent/console`은 로컬 리허설에 사용합니다. 이 리허설에서는 식당 예약 시나리오를 테스트 데이터로 사용합니다.
 
 ## 아키텍처
 
 AWS 서울 리전에서 웹훅(web), 사진 처리(worker), 통화·관리자 화면(call) 세 ECS 서비스로 나뉘어 돌아갑니다. web이 LINE 이벤트를 SQS FIFO 큐에 넣고, 두 가용 영역의 worker가 꺼내 처리하며, RDS는 Multi-AZ입니다. 자세한 설명은 위 목록의 「분산 운영 구조」 문서에 있습니다.
 
-![도레도레 AWS 구성도: CloudFront, 내부 ALB, 2a·2c에 나뉜 web·worker·call 서비스, SQS 큐, Multi-AZ RDS](docs/images/doredore-aws-architecture.png)
+![쿠리토모 AWS 구성도: CloudFront, 내부 ALB, 2a·2c에 나뉜 web·worker·call 서비스, SQS 큐, Multi-AZ RDS](docs/images/doredore-aws-architecture.png)
 
 사진 한 장이 답장이 되기까지의 흐름입니다.
 

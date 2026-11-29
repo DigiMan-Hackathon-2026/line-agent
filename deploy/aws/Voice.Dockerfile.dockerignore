@@ -6,3 +6,7 @@
 !scripts/
 !scripts/ansim/
 !scripts/ansim/monitor.mjs
+!src/
+!src/modules/
+!src/modules/ansim/
+!src/modules/ansim/branding.json

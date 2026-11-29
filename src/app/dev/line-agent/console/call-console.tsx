@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import branding from "@/modules/ansim/branding.json";
 import { useCallAudio } from "./call-audio";
 
 type Turn = { speaker: "ai" | "shop"; text: string; ja: string | null };
@@ -120,7 +121,7 @@ export function CallConsole({ token, bridgePort }: { token: string | null; bridg
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-6 py-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">AI電話コンソール</h1>
-          <p className="text-sm text-slate-400">ココソウル · AI가 가게에 거는 전화를 실시간으로 보여 줍니다</p>
+          <p className="text-sm text-slate-400">{branding.ja} · {branding.ko} · AI 전화를 실시간으로 보여 줍니다</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <StatusBar status={feed?.status ?? null} offline={offline} />

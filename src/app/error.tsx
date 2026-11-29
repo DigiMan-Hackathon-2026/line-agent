@@ -14,7 +14,7 @@ export default function GlobalError({
 }) {
   const { locale } = useLocale();
   useEffect(() => {
-    console.error("찍으면 안심 page error", error.digest ?? "no-digest");
+    console.error("LINE agent page error", error.digest ?? "no-digest");
   }, [error]);
 
   return (

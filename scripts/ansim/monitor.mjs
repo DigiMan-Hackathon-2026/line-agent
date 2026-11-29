@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
+import branding from "../../src/modules/ansim/branding.json" with { type: "json" };
 
 const port = Number(process.env.ANSIM_MONITOR_PORT ?? 13124);
 const token = process.env.ANSIM_MONITOR_TOKEN;
@@ -136,9 +137,9 @@ function page() {
   const alert = warnings.length ? `<p role="alert" class="alert">연속 점검 실패 · ${warnings.map(({ label }) => label).join(", ")}</p>` : "";
   const items = health.map(({ label, ok, at, failures }) => `<tr><td>${label}</td><td class="${ok ? "ok" : ok === false ? "bad" : ""}">${ok ? "정상" : ok === false ? "실패" : "대기"}${failures ? ` (${failures}회)` : ""}</td><td>${stamp(at)}</td></tr>`).join("");
   const trace = events.map(({ id, at, stage, outcome, ms }) => `<tr><td>${stamp(at)}</td><td><code>${id.slice(0, 8)}</code></td><td>${stageLabels[stage]}</td><td class="${outcome === "error" || outcome === "unavailable" ? "bad" : ""}">${outcomeLabels[outcome]}</td><td>${ms.toLocaleString("ko-KR")} ms</td></tr>`).join("");
-  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="10"><title>찍으면 안심 모니터</title><style>
+  return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="10"><title>${branding.ko} 모니터</title><style>
     *{box-sizing:border-box}body{margin:0;background:#f5f6f8;color:#182334;font:15px/1.55 system-ui,sans-serif}main{max-width:980px;margin:auto;padding:28px 18px 42px}h1{font-size:31px;margin:0 0 20px}h2{font-size:18px;margin:0 0 12px}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0}.stats>div,section{background:white;padding:16px;border-radius:14px}.stats b{display:block;font-size:23px}section{margin:14px 0;overflow:auto}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}td,th{border-bottom:1px solid #e4e7eb;padding:9px 8px}.ok{color:#15604b}.bad,.alert{color:#9b2727}.alert{padding:10px;background:#fff0f0;border-radius:8px}small{color:#506077}
-  </style></head><body><main><h1>찍으면 안심 모니터</h1>${alert}<small>최근 1시간 · 최대 1,000개 단계 이벤트 · 10초마다 새로고침</small>
+  </style></head><body><main><h1>${branding.ko} 모니터</h1>${alert}<small>최근 1시간 · 최대 1,000개 단계 이벤트 · 10초마다 새로고침</small>
   <div class="stats"><div>처리 완료<b>${metrics.requests}</b></div><div>처리 실패<b>${metrics.failures}</b></div><div>답장 전송 실패<b>${metrics.replyFailures}</b></div><div>사진 추가 확인 비율<b>${metrics.retryPercent === null ? "—" : `${metrics.retryPercent}%`}</b></div><div>전체 응답 시간 p95<b>${metrics.p95 === null ? "—" : `${metrics.p95.toLocaleString("ko-KR")} ms`}</b></div></div>
   <section><h2>연결 상태</h2><table><thead><tr><th scope="col">대상</th><th scope="col">상태</th><th scope="col">최근 점검</th></tr></thead><tbody>${items || '<tr><td colspan="3">설정된 점검이 없어요.</td></tr>'}</tbody></table></section>
   <section><h2>최근 처리 단계</h2><table><thead><tr><th scope="col">시간</th><th scope="col">요청 ID</th><th scope="col">단계</th><th scope="col">결과</th><th scope="col">소요 시간</th></tr></thead><tbody>${trace || '<tr><td colspan="5">표시할 실제 LINE 요청이 없어요.</td></tr>'}</tbody></table></section>

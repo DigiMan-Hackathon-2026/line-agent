@@ -1,6 +1,7 @@
 // LINE messages in Japanese (default) and Korean with the same facts and the
 // same recovery actions in both (spec §3, AGENTS.md UX rules). Each message
 // leads with one main action.
+import BOT_NAME from "../ansim/branding.json";
 import type { FlexBox, FlexBubble, FlexComponent, FlexImage, LineAction, LineMessage, QuickReply } from "./line/types";
 import type { CandidatePlan } from "./plan";
 import { findArea, menuNames } from "./places";
@@ -8,8 +9,6 @@ import { encodePostback, type PostbackAction } from "./postback";
 import { formatSeoulTime } from "./time";
 import type { TodayCheck } from "./today";
 import type { CallProposal, DiningRequest, Lang, Place, Reminder, Reservation, Restaurant, WaitObservation } from "./types";
-
-export const BOT_NAME = { ja: "ココソウル", ko: "코코서울" };
 
 const color = {
   primary: "#455f54",

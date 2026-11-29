@@ -550,6 +550,12 @@ describe("DiningAgent: a shop the user points at (link, name, photo)", () => {
     expect(help.quickReply?.items.map((item) => item.action.type)).toEqual(["cameraRoll", "camera", "message"]);
   });
 
+  it.each(["クリトモ", "쿠리토모", "ココソウル"])("answers a group photo request addressed to %s", async (name) => {
+    await agent.handleEvent(text(ALICE, `@${name} 写真を送る`, true));
+    const prompt = line.messagesFor(GROUP).at(-1)?.message;
+    expect(prompt?.quickReply?.items.map((item) => item.action.type)).toEqual(["cameraRoll", "camera"]);
+  });
+
   it("answers the rich menu's 写真を送る with the photo picker one tap away", async () => {
     await agent.handleEvent(text(ALICE, "写真を送る"));
     const prompt = line.messagesFor(ALICE).at(-1)!.message;

@@ -2,6 +2,7 @@
 // for what is missing, compares candidates against the next appointment, and
 // — only after the requester approves — calls shops one at a time until one
 // accepts inside the approved window (spec §3–§5, §8).
+import { mentionsBot, stripBotName } from "./bot-address";
 import { buildCallInstructions } from "./call-brief";
 import { findClockTimes, interpret, normalizeText, parsePartySize, wantsCall, type Interpretation } from "./interpret";
 import type { LineGateway } from "./line/client";
@@ -62,7 +63,7 @@ const REQUEST_TTL_MINUTES = 6 * 60;
 const APPROVAL_TTL_MINUTES = 10;
 const MAX_CALL_CANDIDATES = 3;
 /** 「写真を送る」 from the rich menu, or the same said in Korean (a call-word prefix in groups is allowed). */
-const PHOTO_ASK = /^(?:ココソウル\s*|코코서울\s*)?(?:写真を送(?:る|りたい)|사진\s*보내(?:기|요|고 싶어요)?)$/;
+const PHOTO_ASK = /^(?:写真を送(?:る|りたい)|사진\s*보내(?:기|요|고 싶어요)?)$/;
 const MAX_CARDS = 3;
 const CALL_WINDOW_MINUTES = 75;
 const MEAL_MINUTES = 45;
@@ -1135,16 +1136,3 @@ function rankOf(request: DiningRequest, candidateId: string): number {
 function filledFields(reading: Interpretation): number {
   return [reading.partySize, reading.menu, reading.currentAreaId, reading.nextPlace].filter((value) => value !== null).length;
 }
-
-const botNames = [m.BOT_NAME.ja, m.BOT_NAME.ko, "@" + m.BOT_NAME.ja, "@" + m.BOT_NAME.ko];
-
-function mentionsBot(text: string): boolean {
-  return botNames.some((name) => text.includes(name));
-}
-
-function stripBotName(text: string): string {
-  let out = text;
-  for (const name of botNames) out = out.split(name).join(" ");
-  return out.trim();
-}
-
