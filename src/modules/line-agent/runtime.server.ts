@@ -16,6 +16,7 @@ import { CallBoard } from "./call-board";
 import { readLineAgentConfig, type LineAgentConfig } from "./config";
 import { LineMessagingClient, RecordingLineGateway, type LineGateway } from "./line/client";
 import type { LineMessage } from "./line/types";
+import { appendJsonLine, withEventLog } from "./line/event-log";
 import { getRuntimeDatabasePool } from "../../db/runtime.server";
 import { PostgresAgentStore } from "./postgres-store";
 import { fetchLineImage, readImageText } from "./ocr.server";
@@ -287,7 +288,6 @@ function createRuntime(): LineAgentRuntime {
   }
   const clinicSelect = kurinikkuSelect(process.env.ANSIM_KURINIKKU_URL, process.env.ANSIM_KURINIKKU_TOKEN);
   // Real LINE replies fall back to a push when the token is too old or refused.
-  const lineReplies = new ReplyFallbackGateway(realLine, Date.now, (reason) => log("line.reply_pushed", { reason }));
   const ansimOptions = (line: LineGateway, loadImage: (id: string, trace: Trace) => Promise<Buffer | null>) => ({
     line, store, clock, clinics, drugs, clinicLookup, matching, clinicPhoto, drugPhoto, loadImage, clinicSelect,
     async readImage(id: string, trace: Trace, loaded?: Buffer) {
@@ -295,14 +295,19 @@ function createRuntime(): LineAgentRuntime {
       return image ? trace.step("ocr", () => readPrivateImage(image), (result) => result ? "ok" : "empty") : null;
     },
   });
+  // verify-bot: with LINE_EVENT_LOG set (never in production) each event and its reply land in a JSON-lines log.
+  const lineAgent = (line: LineGateway) => {
+    const replies = new ReplyFallbackGateway(line, Date.now, (reason) => log("line.reply_pushed", { reason }));
+    return withReplyFallback(replies, new AnsimAgent({
+      ...ansimOptions(replies, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
+      drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report, state: userState,
+    }));
+  };
   const photoSimulator = process.env.ANSIM_SIMULATOR === "photos"
     ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : null;
   const runtime: LineAgentRuntime = {
     config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, clinicCalls, clinicCallToken, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
-    lineEvents: withReplyFallback(lineReplies, new AnsimAgent({
-      ...ansimOptions(lineReplies, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
-      drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report, state: userState,
-    })),
+    lineEvents: config.eventLog ? withEventLog(realLine, lineAgent, appendJsonLine(config.eventLog)) : lineAgent(realLine),
     simulatorEvents: photoSimulator ?? simulator,
     simulatorWelcome: photoSimulator?.welcomeMessage(),
   };

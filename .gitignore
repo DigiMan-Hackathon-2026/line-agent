@@ -56,5 +56,10 @@ research/**/*.wav
 research/**/*.mp4
 research/**/*.mov
 
+# LINE device verification (verify-bot): logs and evidence can hold user data
+logs/
+artifacts/
+.verify-bot/
+
 # OCR language data downloaded at runtime
 *.traineddata
