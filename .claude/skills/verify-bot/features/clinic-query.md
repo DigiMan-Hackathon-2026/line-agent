@@ -31,6 +31,8 @@ Preconditions:
 
 ## Gotchas
 
+- With `ANSIM_CARD_STYLE=flex` the not-found reply is a Flex card titled `照合できる資料が見つかりませんでした。` / `일치하는 기관 자료를 찾지 못했어요.` with a `広告を撮り直す · 광고 다시 찍기` button; the log `reply` is `照合できる資料が見つかりませんでした。 · 일치하는 기관 자료를 찾지 못했어요.` and the same `--expect` passes. Proven 2026-11-29 (`artifacts/20261129-043325-clinic-query`).
+
 - Sending by tapping `전송` is the verified path. `submit: true` (Enter key) has not been tried.
 - Older exchanges (even the same `クリニック 東京美容外科 ソウル` and the same reply) stay on screen. This run's user bubble is the newest (lowest) one, and its reply is the bot bubble right under it; the log check proves the message arrived in this run (`receivedAt` after `since`). Never pick a bubble because it has the expected text: a broken reply would make you land on an older correct one.
 - LINE renders dates and numbers in bubbles as blue links. The element `text` is unaffected.

@@ -32,4 +32,6 @@ Each feature file has an H1, one paragraph of user-visible behavior, then exactl
 - [medicine lookup](./drug-query.md): `薬 <Korean product name and strength>` looks the medicine up; with Kusuri on it sends the official card and a pharmacist question, with it off it answers that official data could not be loaded.
 - [clinic lookup](./clinic-query.md): `クリニック <name and address>` checks the clinic against official data; with no catalog or service it answers that no matching record was found.
 - [rich menu: medicine box photo](./richmenu-drug-photo.md): the Kuritomo menu's middle cell `薬の箱を撮る` gets the Flex photo guide and the camera / photo-picker quick replies.
+- [help recommendations](./recommend.md): with `ANSIM_SPONSORS` set, the help card gets `おすすめ · 추천`, which answers with a sponsored Flex card labelled `広告 · 광고 · デモ · 시연`.
+- [sponsored broadcast](./ad-broadcast.md): the `ANSIM_AD_TRIGGER` text broadcasts the sponsored card to every friend and confirms in the reply; a daily noon broadcast runs from the same server. Needs human approval per run.
 - [clinic lookup, catalog hit](./clinic-catalog.md): with the demo catalog in `.env.local`, `クリニック 데이뷰의원 서울 강남구 강남대로 494` gets the official clinic card and reception questions.
