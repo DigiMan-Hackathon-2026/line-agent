@@ -71,7 +71,7 @@ function chooseDrug(id: string, data: string, userId = "user"): LineEvent {
   return { ...image(id), source: { type: "user", userId }, type: "postback", postback: { data } };
 }
 
-describe("찍으면 안심 LINE flow", () => {
+describe("쿠리토모 LINE flow", () => {
   it("links the verified drug title to its LIFF detail while preserving the MFDS source", async () => {
     const liffId = drugDetailLiffId("https://liff.line.me/1234567890-fixture");
     const { agent, line } = setup(null, null, { flexCards: true, drugDetailLiffId: liffId });
@@ -837,7 +837,7 @@ describe("찍으면 안심 LINE flow", () => {
   });
 });
 
-describe("찍으면 안심 across queue workers", () => {
+describe("쿠리토모 across queue workers", () => {
   function worker(line: RecordingLineGateway, store: MemoryAgentStore, state: MemoryUserStateStore) {
     const match = vi.fn<DrugLookup["match"]>(async ([input]) => [{ ...item, input, status: "found", matched_by: "product_name" }]);
     const readImage = vi.fn(async () => "타이레놀 정 500밀리그램 아세트아미노펜");

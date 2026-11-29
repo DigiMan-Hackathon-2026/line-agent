@@ -71,7 +71,7 @@ export const lineAgentAliases = pgTable(
   (table) => [check("line_agent_aliases_alias_ck", sql`char_length(${table.alias}) between 1 and 20`)],
 );
 
-// Ansim (찍으면 안심) per-user conversation state shared by queue workers: the
+// Ansim (쿠리토모) per-user conversation state shared by queue workers: the
 // photo the user is about to send and the choices on screen. LINE user ids are
 // stored only as a keyed hash; rows expire and are purged hourly.
 export const ansimUserState = pgTable(
