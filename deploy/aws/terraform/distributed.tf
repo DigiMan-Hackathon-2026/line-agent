@@ -8,6 +8,29 @@
 # The containers are the ones in tasks/production.json.tftpl, picked and adjusted
 # per service here. Workers reach the call service as operator.doredore.internal.
 
+variable "worker_line_image_digest" {
+  description = "Optional LINE image digest for a worker-only rollout."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.worker_line_image_digest == null || can(regex("^sha256:[0-9a-f]{64}$", var.worker_line_image_digest))
+    error_message = "The worker image must be an ECR SHA-256 digest."
+  }
+}
+
+variable "business_demo_user_sha256" {
+  description = "Optional SHA-256 of the LINE user allowed to open the two business demos."
+  type        = string
+  sensitive   = true
+  default     = null
+
+  validation {
+    condition     = var.business_demo_user_sha256 == null || can(regex("^[0-9a-f]{64}$", var.business_demo_user_sha256))
+    error_message = "The LINE demo fingerprint must be a lowercase SHA-256 hex string."
+  }
+}
+
 locals {
   production_containers = {
     for container in jsondecode(templatefile("${path.module}/tasks/production.json.tftpl", {
@@ -24,6 +47,12 @@ locals {
   sidecar_settings = ["ANSIM_KURINIKKU_URL", "ANSIM_KUSURI_URL", "ANSIM_MATCHING_URL", "ANSIM_MONITOR_PORT"]
 
   line_container = local.production_containers["line"]
+  worker_line_image = var.worker_line_image_digest == null ? local.line_container.image : (
+    "${aws_ecr_repository.images["line"].repository_url}@${var.worker_line_image_digest}"
+  )
+  business_demo_environment = var.business_demo_user_sha256 == null ? [] : [
+    { name = "ANSIM_CLINIC_DEMO_USER_SHA256", value = var.business_demo_user_sha256 }
+  ]
 
   role_containers = {
     web = [merge(
@@ -35,12 +64,13 @@ locals {
     worker = [
       merge(local.line_container, {
         name         = "worker"
+        image        = local.worker_line_image
         portMappings = []
         environment = concat(local.line_container.environment, local.queue_environment, [
           { name = "LINE_EVENT_WORKER", value = "on" },
           { name = "LINE_EVENT_WORKER_CONCURRENCY", value = "4" },
           { name = "ANSIM_CLINIC_CALL_URL", value = "http://operator.${aws_service_discovery_private_dns_namespace.internal.name}:3121" },
-        ])
+        ], local.business_demo_environment)
       }),
       local.production_containers["clinic"],
       merge(local.production_containers["drug"], {

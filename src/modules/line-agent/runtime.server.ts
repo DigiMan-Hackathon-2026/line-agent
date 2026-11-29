@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { DiningAgent } from "./agent";
 import { AnsimAgent } from "../ansim/agent";
 import { CLINIC_CALL_PREFIX, ClinicCalls, clinicCallOperatorUrl, clinicCallProxy, sameClinicName } from "../ansim/clinic-calls";
@@ -283,7 +283,8 @@ function createRuntime(): LineAgentRuntime {
     const daily = dailyAdBroadcast(adTime, sendAd, () => log("ansim.ad_broadcast_failed", {}));
     setInterval(() => void daily.tick(new Date().toISOString()), 30_000).unref();
   }
-  const clinicDemoUserId = process.env.ANSIM_CLINIC_DEMO_USER_ID?.trim();
+  const businessDemoUserId = process.env.ANSIM_CLINIC_DEMO_USER_ID?.trim() || null;
+  const businessDemoUserHash = process.env.ANSIM_CLINIC_DEMO_USER_SHA256?.trim() || null;
   const drugs = kusuriLookup(process.env.ANSIM_KUSURI_URL);
   const matching = chikumyeonLookup(process.env.ANSIM_MATCHING_URL);
   const clinicLookup = kurinikkuLookup(process.env.ANSIM_KURINIKKU_URL, process.env.ANSIM_KURINIKKU_TOKEN);
@@ -322,14 +323,16 @@ function createRuntime(): LineAgentRuntime {
     const replies = new ReplyFallbackGateway(line, Date.now, (reason) => log("line.reply_pushed", { reason }));
     return withReplyFallback(replies, new AnsimAgent({
       ...ansimOptions(replies, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
-      clinicDemoAllowed: (userId) => userId === clinicDemoUserId, adTrigger,
+      businessDemoAllowed: (userId) => userId === businessDemoUserId
+        || (businessDemoUserHash !== null && createHash("sha256").update(userId).digest("hex") === businessDemoUserHash),
+      adTrigger,
       drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report, state: userState,
       onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: false }),
     }));
   };
   const photoSimulator = process.env.ANSIM_SIMULATOR === "photos"
     ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true,
-      clinicDemoAllowed: () => true,
+      businessDemoAllowed: () => true,
       onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: true }), }) : null;
   const runtime: LineAgentRuntime = {
     config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, clinicCalls, clinicCallToken, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
