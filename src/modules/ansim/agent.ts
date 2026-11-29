@@ -385,6 +385,7 @@ type Options = {
   matching?: MatchingLookup | null;
   clinicCalls?: ClinicCallGateway;
   businessDemoAllowed?: (userId: string) => boolean;
+  beautyBookingUrl?: string;
   clinicPilots?: () => Promise<ClinicPilotCatalog>;
   onPilotEvent?: (event: ClinicPilotEvent) => void;
   /** Sponsored recommendations behind the help reply; unset hides them. */
@@ -491,7 +492,7 @@ export class AnsimAgent {
     const user = event.source.userId;
     const clinicDemo = clinicDemoStage(text, data);
     const beautyDemo = beautyDemoRequest(text, data);
-    const demoReply = clinicDemo ? () => clinicDemoReply(clinicDemo) : beautyDemo ? () => beautyDemoReply(beautyDemo) : null;
+    const demoReply = clinicDemo ? () => clinicDemoReply(clinicDemo) : beautyDemo ? () => beautyDemoReply(beautyDemo, this.options.beautyBookingUrl) : null;
     if (demoReply && !this.options.businessDemoAllowed?.(user)) return;
     const clinicRetake = data === clinicRetakeData;
     const choice = text === photoActions.clinic.text || data === photoChoice.clinic.data || clinicRetake ? "clinic"
