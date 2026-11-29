@@ -4,15 +4,16 @@ import Script from "next/script";
 import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useLocale } from "../../components/locale-provider";
 import branding from "../../modules/ansim/branding.json";
-import { areas, availableTime, closedDay, readBookings, shops, times, type Area, type Booking, type Time } from "../../modules/ansim/beauty-catalog";
+import { areas, availableTime, categories, closedDay, readBookings, shops, times, type Area, type BeautyCategory, type Booking, type Time } from "../../modules/ansim/beauty-catalog";
 import styles from "./booking.module.css";
 
 const copy = {
   ja: {
-    brand: "ビューティー予約", headline: "ソウルで、似合う色探し。", sub: "パーソナルカラー診断とメイクを予約体験。",
+    brand: "ビューティー予約", headline: "ソウルで楽しむビューティー体験", sub: "カテゴリーとエリアからお店を探せます。",
     demo: "予約デモ", notice: "架空のお店と空き枠を使ったデモです。\n予約はこのブラウザーに保存されます。",
-    browse: "お店を探す", my: "予約履歴", area: "エリア", shops: "体験できるお店", from: "から／人", select: "プランと空き枠を見る",
-    japanese: "日本語で診断", korean: "韓国語で診断", studioBack: "お店一覧に戻る", plan: "プラン", date: "来店日", time: "来店時間",
+    browse: "お店を探す", my: "予約履歴", area: "エリア", category: "カテゴリー", allCategories: "すべて",
+    shops: "体験できるお店", noShops: "このエリアに該当するデモ店舗はありません。", from: "から／人", select: "プランと空き枠を見る",
+    japanese: "日本語対応", korean: "韓国語で対応", studioBack: "お店一覧に戻る", plan: "プラン", date: "来店日", time: "来店時間",
     closed: "休み", unavailable: "選択不可", people: "人数", minutes: "分", person: "名", conditions: "予約条件",
     payment: "お店でお支払い", cancellation: "前日18:00までキャンセル無料（例）", timezone: "韓国時間",
     total: "合計", review: "予約内容を確認", edit: "内容を変更", guest: "予約者名の例", sampleName: "HANAKO SATO",
@@ -25,10 +26,11 @@ const copy = {
     slotError: "この時間は選べなくなりました。別の時間をお選びください。", chat: "LINEに戻る",
   },
   ko: {
-    brand: "뷰티 예약", headline: "서울에서 나에게 맞는 색을 찾아요.", sub: "퍼스널컬러 진단과 메이크업 예약을 체험해 보세요.",
+    brand: "뷰티 예약", headline: "서울에서 즐기는 뷰티 체험", sub: "분야와 지역을 골라 숍을 찾아보세요.",
     demo: "예약 데모", notice: "가상의 숍과 시간으로 진행해요.\n예약 내용은 이 브라우저에 저장돼요.",
-    browse: "숍 찾기", my: "예약 내역", area: "지역", shops: "체험할 수 있는 숍", from: "부터 / 1인", select: "메뉴와 가능 시간 보기",
-    japanese: "일본어로 진행", korean: "한국어로 진행", studioBack: "숍 목록으로 돌아가기", plan: "메뉴", date: "방문 날짜", time: "방문 시간",
+    browse: "숍 찾기", my: "예약 내역", area: "지역", category: "뷰티 분야", allCategories: "전체 분야",
+    shops: "체험할 수 있는 숍", noShops: "이 지역에는 선택한 분야의 시연용 숍이 없어요.", from: "부터 / 1인", select: "메뉴와 가능 시간 보기",
+    japanese: "일본어 응대", korean: "한국어 응대", studioBack: "숍 목록으로 돌아가기", plan: "메뉴", date: "방문 날짜", time: "방문 시간",
     closed: "휴무", unavailable: "선택 불가", people: "인원", minutes: "분", person: "명", conditions: "예약 조건",
     payment: "숍에서 현장 결제", cancellation: "방문 전날 오후 6시까지 무료 취소 예시", timezone: "한국 시간",
     total: "총액", review: "예약 내용 확인", edit: "내용 바꾸기", guest: "예약자 이름 예시", sampleName: "HANAKO SATO",
@@ -81,6 +83,7 @@ export function BeautyBooking({ days, liffId }: { days: string[]; liffId: string
   const experienceLanguage = (japanese: boolean) => japanese ? t.japanese : t.korean;
   const [view, setView] = useState<View>("browse");
   const [area, setArea] = useState<Area>("all");
+  const [category, setCategory] = useState<BeautyCategory | "all">("all");
   const [shopId, setShopId] = useState<string>();
   const [menuId, setMenuId] = useState<string>();
   const [day, setDay] = useState("");
@@ -96,6 +99,7 @@ export function BeautyBooking({ days, liffId }: { days: string[]; liffId: string
   const shop = shops.find((item) => item.id === shopId);
   const menu = shop?.menus.find((item) => item.id === menuId);
   const done = bookings.find((item) => item.id === doneId);
+  const visibleShops = shops.filter((item) => (area === "all" || item.area === area) && (category === "all" || item.category === category));
   const ready = Boolean(shop && menu && days.includes(day) && time && availableTime(shop, menu, day, time, bookings));
 
   function go(next: View) {
@@ -179,10 +183,15 @@ export function BeautyBooking({ days, liffId }: { days: string[]; liffId: string
         <p className={styles.notice}>{t.notice}</p>
         {error && <p role="alert" className={styles.error}>{error === "storage" ? t.storageError : t.slotError}</p>}
         {view === "browse" && <>
+          <div className={styles.filters} role="group" aria-label={t.category}>
+            <button type="button" aria-pressed={category === "all"} onClick={() => setCategory("all")}>{t.allCategories}</button>
+            {(Object.keys(categories) as BeautyCategory[]).map((key) => <button type="button" key={key} aria-pressed={category === key} onClick={() => setCategory(key)}>{categories[key][locale]}</button>)}
+          </div>
           <div className={styles.filters} role="group" aria-label={t.area}>{(Object.keys(areas) as Area[]).map((key) => <button type="button" key={key} aria-pressed={area === key} onClick={() => setArea(key)}>{areas[key][locale]}</button>)}</div>
           <h2>{t.shops}</h2>
-          <div className={styles.shops}>{shops.filter((item) => area === "all" || item.area === area).map((item) => <article className={styles.panel} key={item.id}>
-            <div className={styles.cardTitle}><span>{areas[item.area][locale]}</span><span className={styles.pill}>{experienceLanguage(item.japanese)}</span></div>
+          {visibleShops.length === 0 && <p className={styles.notice}>{t.noShops}</p>}
+          <div className={styles.shops}>{visibleShops.map((item) => <article className={styles.panel} key={item.id}>
+            <div className={styles.cardTitle}><span>{categories[item.category][locale]} · {areas[item.area][locale]}</span><span className={styles.pill}>{experienceLanguage(item.japanese)}</span></div>
             <h3>{item.name[locale]}</h3><p className={styles.muted}>{item.station[locale]}</p>
             <div className={styles.shopFooter}><p><b>{won(Math.min(...item.menus.map((choice) => choice.krw)))}</b><small>{t.from}</small></p><button className={styles.outline} type="button" onClick={() => openShop(item.id)}>{t.select}</button></div>
           </article>)}</div>

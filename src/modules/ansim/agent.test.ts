@@ -111,8 +111,8 @@ it("completes and cancels a booking from LINE cards, with a shop settlement exam
   const { agent, line } = setup(null, null, {
     flexCards: true, clinicCalls, onPilotEvent,
   });
-  expect(JSON.stringify(agent.welcomeMessage())).toContain("퍼스널컬러 예약 데모");
-  expect(JSON.stringify(agent.welcomeMessage(true))).not.toContain("퍼스널컬러 예약 데모");
+  expect(JSON.stringify(agent.welcomeMessage())).toContain("뷰티 예약");
+  expect(JSON.stringify(agent.welcomeMessage(true))).not.toContain("뷰티 예약");
 
   await agent.handleEvent(textEvent("beauty-start", "!퍼스널컬러데모"));
   const latest = () => line.sent.at(-1)!.message;
@@ -142,7 +142,7 @@ it("completes and cancels a booking from LINE cards, with a shop settlement exam
   expect(current()).toContain("13:00");
   expect(current()).toContain("2명");
   expect(current()).toContain("340,000원");
-  expect(current()).toContain("일본어로 진행");
+  expect(current()).toContain("일본어 응대");
   expect(current()).toContain("무료 취소");
 
   const save = await press("book");
@@ -166,6 +166,49 @@ it("completes and cancels a booking from LINE cards, with a shop settlement exam
   expect(clinicCalls.handle).not.toHaveBeenCalled();
   expect(clinicCalls.offerByName).not.toHaveBeenCalled();
   expect(onPilotEvent).not.toHaveBeenCalled();
+});
+
+it("opens the rich-menu booking message and offers a shop and service in every category", async () => {
+  const { agent, line } = setup(null, null, { flexCards: true });
+  const latest = () => line.sent.at(-1)!.message;
+  const press = async (key: string) => {
+    const action = candidateActions(latest()).find(({ data }) => data.endsWith(":" + key));
+    expect(action).toBeDefined();
+    await agent.handleEvent(chooseDrug("beauty-category-" + line.sent.length, action!.data));
+  };
+  await agent.handleEvent(textEvent("booking-rich-menu", menu.booking.text));
+  expect(JSON.stringify(latest())).toContain("뷰티 분야 선택");
+  const examples = [
+    ["color", "digiman", "퍼스널컬러 진단"],
+    ["hair", "layer-room", "커트 + 드라이"],
+    ["makeup", "mood-studio", "촬영 메이크업"],
+    ["nails", "nail-note", "원컬러 젤네일"],
+    ["eyes", "arch-lash", "속눈썹 펌"],
+    ["skin", "dear-skin", "보습 페이셜 관리"],
+  ];
+  expect(candidateActions(latest()).map(({ data }) => data.split(":").at(-1))).toEqual(examples.map(([category]) => category));
+  for (const [category, shop, service] of examples) {
+    await press(category);
+    expect(candidateActions(latest()).some(({ data }) => data.endsWith(":digiman"))).toBe(category === "color");
+    await press(shop);
+    expect(JSON.stringify(latest())).toContain(service);
+    await press("shops");
+    await press("categories");
+  }
+  await press("nails");
+  await press("nail-note");
+  await press("gelNails");
+  await press("2026-12-01");
+  await press("2");
+  await press("2");
+  expect(JSON.stringify(latest())).toContain("110,000원");
+  await press("book");
+  await agent.handleEvent(textEvent("booking-rich-menu-resume", menu.booking.text));
+  expect(JSON.stringify(latest())).toContain("데모 예약을 저장했어요");
+  await press("cancel");
+  await press("cancelled");
+  await agent.handleEvent(textEvent("booking-rich-menu-restart", menu.booking.text));
+  expect(JSON.stringify(latest())).toContain("뷰티 분야 선택");
 });
 
 it("lets unrelated LINE users open their own beauty demo without the clinic tester permission", async () => {
@@ -205,7 +248,7 @@ it("resumes a beauty demo across workers and opens a new session after expiry", 
   expect(JSON.stringify(message)).toContain("메뉴 선택");
   now = "2026-11-29T00:00:01Z";
   await second.agent.handleEvent(chooseDrug("beauty-expired", candidateActions(message)[0].data));
-  expect(JSON.stringify(second.line.sent.at(-1)!.message)).toContain("숍 선택");
+  expect(JSON.stringify(second.line.sent.at(-1)!.message)).toContain("뷰티 분야 선택");
 });
 
 describe("clinic pilot", () => {

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { FlexButton, LineMessage } from "../line-agent/line/types";
-import { areas, availableTime, bookingDates, closedDay, shops, times, type Booking } from "./beauty-catalog";
+import { areas, availableTime, bookingDates, categories, closedDay, shops, times, type BeautyCategory, type Booking } from "./beauty-catalog";
 import { ansimCard, cardColors } from "./cards";
+import menu from "./menu.json";
 import type { UserStateStore } from "./user-state";
 
 const prefix = "ansim-beauty-demo:";
@@ -10,28 +11,29 @@ const datesPerCard = 7;
 
 export const beautyDemoEntry = {
   type: "button", height: "sm", style: "link", color: cardColors.forest,
-  action: { type: "message", label: "カラー診断予約デモ · 퍼스널컬러 예약 데모", text: "!퍼스널컬러데모" },
+  action: { type: "message", label: menu.booking.label, text: menu.booking.text },
 } satisfies FlexButton;
 
 type Plan = Pick<Booking, "shop" | "menu">;
 type Visit = Plan & Pick<Booking, "day" | "time">;
 type Reservation = Visit & Pick<Booking, "party">;
 type Screen =
-  | { step: "shops" }
+  | { step: "categories" }
+  | { step: "shops"; category?: BeautyCategory }
   | { step: "menus"; shop: string }
   | ({ step: "dates"; page: 0 | 1 } & Plan)
   | ({ step: "times" } & Omit<Visit, "time">)
   | ({ step: "party" } & Visit)
   | ({ step: "review" | "booked" | "cancel" | "cancelled" | "visited" | "settlement" } & Reservation);
 type Session = { revision: string; screen: Screen };
-type Request = { type: "open" } | { type: "select"; revision: string; key: string };
+type Request = { type: "open"; category?: BeautyCategory } | { type: "select"; revision: string; key: string };
 type Choice = { key: string; label: string; next: Screen; style?: FlexButton["style"] };
 type View = Omit<Parameters<typeof ansimCard>[0], "actions" | "tone" | "eyebrow"> & { choices: Choice[] };
 
-const firstScreen = { step: "shops" } as const;
-const firstChoice: Choice = { key: "shops", label: "お店を選び直す · 숍 다시 선택", next: firstScreen, style: "link" };
+const firstScreen = { step: "categories" } as const;
+const changeCategory: Choice = { key: "categories", label: "別の種類を選ぶ · 다른 분야 선택", next: firstScreen, style: "link" };
 const restart: Choice = { key: "shops", label: "新しく始める · 새 데모 시작", next: firstScreen };
-const menuLabels: Record<Booking["menu"], string> = {
+const menuLabels: Partial<Record<Booking["menu"], string>> = {
   color: "カラー診断 · 컬러 진단",
   makeup: "診断＋メイク · 진단＋메이크업",
   full: "診断＋メイク＋ヘア · 진단＋메이크업＋헤어",
@@ -40,11 +42,12 @@ const weeksJa = ["日", "月", "火", "水", "木", "金", "土"];
 const weeksKo = ["일", "월", "화", "수", "목", "금", "토"];
 
 export function beautyDemoRequest(text: string, data: string | null): Request | null {
-  if (text === beautyDemoEntry.action.text || text === "!カラー診断デモ") return { type: "open" };
+  if ([menu.booking.text, menu.booking.ja, menu.booking.ko, "!뷰티예약", "!美容予約"].includes(text)) return { type: "open" };
+  if (text === "!퍼스널컬러데모" || text === "!カラー診断デモ") return { type: "open", category: "color" };
   if (!data?.startsWith(prefix)) return null;
   // Earlier LINE cards did not carry a revision. Opening them resumes the current demo.
   const [revision, key] = data.slice(prefix.length).split(":");
-  return /^[a-f0-9-]{36}$/u.test(revision) && key ? { type: "select", revision, key } : { type: "open" };
+  return /^[a-f0-9-]{36}$/u.test(revision) && key ? { type: "select", revision, key } : { type: "open", category: "color" };
 }
 
 function bilingual(copy: { ja: string; ko: string }) {
@@ -67,17 +70,31 @@ function partyLabel(party: number) {
 }
 
 function cardView(screen: Screen, now: string): View {
-  if (screen.step === "shops") return {
-    title: "お店を選ぶ · 숍 선택",
+  if (screen.step === "categories") return {
+    title: "美容メニューの種類を選ぶ · 뷰티 분야 선택",
     detail: "架空のお店で予約を体験できます。\n\n가상 숍에서 예약을 체험할 수 있어요.",
-    rows: shops.map((shop) => ({
-      label: bilingual(shop.name),
-      value: `${won(shop.menus[0].krw)}〜 / 1人 · 1인부터\n${shop.japanese ? "日本語で診断 · 일본어로 진행" : "韓国語で診断 · 한국어로 진행"}`,
-    })),
-    choices: shops.map((shop) => ({
-      key: shop.id, label: `${areas[shop.area].ja}のお店 · ${areas[shop.area].ko} 숍`, next: { step: "menus", shop: shop.id },
+    choices: (Object.keys(categories) as BeautyCategory[]).map((key) => ({
+      key, label: `${categories[key].ja} · ${categories[key].ko}`, next: { step: "shops", category: key },
     })),
   };
+  if (screen.step === "shops") {
+    // Persisted sessions created before the category screen were all for personal color.
+    const category = screen.category ?? "color";
+    const choices = shops.filter((shop) => shop.category === category);
+    return {
+      title: "お店を選ぶ · 숍 선택",
+      rows: [
+        { label: "カテゴリー · 분야", value: bilingual(categories[category]) },
+        ...choices.map((shop) => ({
+          label: bilingual(shop.name),
+          value: `${won(Math.min(...shop.menus.map(({ krw }) => krw)))}〜 / 1人 · 1인부터\n${shop.japanese ? "日本語対応 · 일본어 응대" : "韓国語で対応 · 한국어 응대"}`,
+        })),
+      ],
+      choices: [...choices.map((shop): Choice => ({
+        key: shop.id, label: `${areas[shop.area].ja}のお店 · ${areas[shop.area].ko} 숍`, next: { step: "menus", shop: shop.id },
+      })), changeCategory],
+    };
+  }
   const shop = shops.find((item) => item.id === screen.shop);
   if (!shop) return cardView(firstScreen, now);
 
@@ -90,8 +107,9 @@ function cardView(screen: Screen, now: string): View {
       })),
     ],
     choices: [...shop.menus.map((menu): Choice => ({
-      key: menu.id, label: menuLabels[menu.id], next: { step: "dates", shop: shop.id, menu: menu.id, page: 0 },
-    })), firstChoice],
+      key: menu.id, label: menuLabels[menu.id] ?? `${menu.name.ja} · ${menu.name.ko}`,
+      next: { step: "dates", shop: shop.id, menu: menu.id, page: 0 },
+    })), { key: "shops", label: "お店を選び直す · 숍 다시 선택", next: { step: "shops", category: shop.category }, style: "link" }],
   };
 
   const menu = shop.menus.find((item) => item.id === screen.menu);
@@ -161,7 +179,7 @@ function cardView(screen: Screen, now: string): View {
     case "review": return {
       title: "予約内容を確認 · 예약 내용 확인",
       rows: [...rows,
-        { label: "診断の言語 · 진단 언어", value: shop.japanese ? "日本語で診断 · 일본어로 진행" : "韓国語で診断 · 한국어로 진행" },
+        { label: "対応言語 · 이용 언어", value: shop.japanese ? "日本語対応 · 일본어 응대" : "韓国語で対応 · 한국어 응대" },
         { label: "支払い・取消条件（例） · 결제·취소 조건 예시",
           value: "店舗でお支払い · 숍에서 현장 결제\n前日18時まで取消無料 · 방문 전날 오후 6시까지 무료 취소" },
       ],
@@ -218,14 +236,17 @@ function cardView(screen: Screen, now: string): View {
 export async function beautyDemoReply(store: UserStateStore, user: string, request: Request, now: string): Promise<LineMessage> {
   const nowMs = Date.parse(now);
   let session = await store.get<Session>("beauty_demo", user, nowMs);
-  let view = cardView(session?.screen ?? firstScreen, now);
+  const start: Screen = request.type === "open" && request.category
+    ? { step: "shops", category: request.category } : firstScreen;
+  const restartCancelled = request.type === "open" && !request.category && session?.screen.step === "cancelled";
+  let view = cardView(session?.screen ?? start, now);
   const choice = request.type === "select" && request.revision === session?.revision
     ? view.choices.find(({ key }) => key === request.key) : undefined;
   const stale = request.type === "select" && !choice;
-  if (!session || choice) {
-    session = { revision: randomUUID(), screen: choice?.next ?? firstScreen };
+  if (!session || choice || restartCancelled) {
+    session = { revision: randomUUID(), screen: choice?.next ?? start };
     await store.set("beauty_demo", user, session, nowMs + stateTtl);
-    if (choice) view = cardView(choice.next, now);
+    if (choice || restartCancelled) view = cardView(session.screen, now);
   }
   const { choices, ...content } = view;
   const revision = session.revision;
