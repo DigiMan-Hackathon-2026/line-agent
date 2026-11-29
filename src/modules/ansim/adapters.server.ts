@@ -2,6 +2,7 @@ import "server-only";
 
 import { readFile } from "node:fs/promises";
 import { parseClinicPilots } from "./clinic-pilot";
+import { parseSponsors } from "../ads/recommend";
 import { MAX_DRUG_PHOTO_NAMES, type Clinic, type DrugLookup, type DrugMatch, type DrugPhotoReading } from "./agent";
 
 function photoName(value: unknown): value is string {
@@ -60,6 +61,12 @@ export function clinicCatalog(path: string | undefined) {
 export function clinicPilotCatalog(path: string | undefined) {
   if (!path) return undefined;
   return async () => parseClinicPilots(JSON.parse(await readFile(path, "utf8")));
+}
+
+/** Sponsored recommendations, read again on each request so an edited file applies without a restart. */
+export function sponsorCatalog(path: string | undefined) {
+  if (!path) return undefined;
+  return async () => parseSponsors(JSON.parse(await readFile(path, "utf8")));
 }
 
 export function kusuriLookup(value: string | undefined): DrugLookup | null {

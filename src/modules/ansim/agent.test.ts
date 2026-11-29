@@ -27,7 +27,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "clinicDemoAllowed" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
+  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "clinicDemoAllowed" | "clinicSelect" | "clinicPilots" | "onPilotEvent" | "sponsors" | "adTrigger">) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -987,5 +987,67 @@ describe("쿠리토모 call by clinic name", () => {
     const { agent, line } = setup();
     await agent.handleEvent(textEvent("name-call", "!電話 DigiMan医院"));
     expect(JSON.stringify(line.sent.at(-1)?.message)).toContain("지금은 전화를 걸 수 없어요");
+  });
+});
+
+describe("help recommendations", () => {
+  const sponsor = {
+    id: "demo-pharmacy", category: "pharmacy" as const,
+    name: { ja: "デモ薬局", ko: "데모 약국" }, copy: { ja: "日本語で相談できます", ko: "일본어로 상담할 수 있어요" },
+    url: "https://example.com/pharmacy", period: { start: "2026-11-01", end: "2026-11-30" },
+  };
+
+  it("offers recommendations from the help reply when sponsors are configured", async () => {
+    const { agent, line } = setup(null, null, { sponsors: async () => [sponsor] });
+    await agent.handleEvent(textEvent("help", "使い方"));
+    const help = line.sent.at(-1)?.message;
+    expect(help?.quickReply?.items.map(({ action }) => action)).toContainEqual(
+      { type: "message", label: "おすすめ · 추천", text: "おすすめ · 추천" });
+  });
+
+  it("puts the recommendation button on the flex help card", () => {
+    const { agent } = setup(null, null, { flexCards: true, sponsors: async () => [sponsor] });
+    expect(JSON.stringify(agent.welcomeMessage())).toContain('"text":"おすすめ · 추천"');
+  });
+
+  it("answers the recommendation request with the active sponsors as an ad", async () => {
+    const { agent, output } = setup(null, null, { sponsors: async () => [sponsor] });
+    await agent.handleEvent(textEvent("recommend", "おすすめ · 추천"));
+    expect(output()).toMatch(/^広告 · 광고[\s\S]*デモ薬局[\s\S]*https:\/\/example\.com\/pharmacy/u);
+  });
+
+  it("keeps the help reply unchanged without sponsors", async () => {
+    const { agent, line, output } = setup();
+    await agent.handleEvent(textEvent("recommend-off", "おすすめ · 추천"));
+    expect(output()).not.toContain("広告");
+    expect(JSON.stringify(line.sent.at(-1)?.message)).not.toContain("おすすめ");
+  });
+});
+
+describe("ad broadcast trigger", () => {
+  const phrase = "!!ad::Q7x#k2";
+
+  it("broadcasts once for the secret phrase and confirms in the reply", async () => {
+    const send = vi.fn<(retryKey: string) => Promise<void>>(async () => undefined);
+    const { agent, output } = setup(null, null, { adTrigger: { phrase, send } });
+    await agent.handleEvent(textEvent("trigger-1", phrase));
+    await agent.handleEvent(textEvent("trigger-1", phrase));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[0]).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(output()).toMatch(/^広告メッセージを全員に配信しました。/u);
+  });
+
+  it("says the broadcast failed when LINE refuses it", async () => {
+    const { agent, output } = setup(null, null, { adTrigger: { phrase, send: async () => { throw new Error("quota"); } } });
+    await agent.handleEvent(textEvent("trigger-2", phrase));
+    expect(output()).toMatch(/^広告を配信できませんでした。/u);
+  });
+
+  it("treats other text as before", async () => {
+    const send = vi.fn(async () => undefined);
+    const { agent, output } = setup(null, null, { adTrigger: { phrase, send } });
+    await agent.handleEvent(textEvent("not-trigger", "!!ad"));
+    expect(send).not.toHaveBeenCalled();
+    expect(output()).not.toContain("配信");
   });
 });

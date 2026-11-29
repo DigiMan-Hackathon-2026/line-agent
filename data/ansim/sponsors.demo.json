@@ -1,0 +1,71 @@
+[
+  {
+    "id": "demo-clinic",
+    "category": "clinic",
+    "name": {
+      "ja": "デモ美容クリニック",
+      "ko": "데모 피부과의원"
+    },
+    "copy": {
+      "ja": "日本語で事前相談ができます。",
+      "ko": "일본어로 사전 상담을 받을 수 있어요."
+    },
+    "url": "https://example.com/demo-clinic",
+    "period": {
+      "start": "2026-11-01",
+      "end": "2026-12-31"
+    },
+    "foreignRegistration": "demo"
+  },
+  {
+    "id": "demo-insurance",
+    "category": "insurance",
+    "name": {
+      "ja": "デモ旅行保険",
+      "ko": "데모 여행자보험"
+    },
+    "copy": {
+      "ja": "旅行中の通院費も補償します。",
+      "ko": "여행 중 병원비도 보장해요."
+    },
+    "url": "https://example.com/demo-insurance",
+    "period": {
+      "start": "2026-11-01",
+      "end": "2026-12-31"
+    }
+  },
+  {
+    "id": "demo-interpreter",
+    "category": "interpreter",
+    "name": {
+      "ja": "デモ医療通訳",
+      "ko": "데모 의료통역"
+    },
+    "copy": {
+      "ja": "受診に日本語の通訳が同行します。",
+      "ko": "진료에 일본어 통역사가 동행해요."
+    },
+    "url": "https://example.com/demo-interpreter",
+    "period": {
+      "start": "2026-11-01",
+      "end": "2026-12-31"
+    }
+  },
+  {
+    "id": "demo-pharmacy",
+    "category": "pharmacy",
+    "name": {
+      "ja": "デモ薬局 明洞",
+      "ko": "데모 약국 명동"
+    },
+    "copy": {
+      "ja": "日本語で薬の相談ができます。",
+      "ko": "일본어로 약 상담을 할 수 있어요."
+    },
+    "url": "https://example.com/demo-pharmacy",
+    "period": {
+      "start": "2026-11-01",
+      "end": "2026-12-31"
+    }
+  }
+]

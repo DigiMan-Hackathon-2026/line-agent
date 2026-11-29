@@ -6,6 +6,8 @@ export interface LineGateway {
   push(to: string, messages: LineMessage[], retryKey?: string): Promise<void>;
   /** Typing indicator in a 1:1 chat while the agent works (best effort). */
   showLoading?(userId: string, seconds: number): Promise<void>;
+  /** Every friend of the channel; counts one message per friend against the monthly quota. */
+  broadcast?(messages: LineMessage[], retryKey: string): Promise<void>;
 }
 
 const API = "https://api.line.me/v2/bot/message";
@@ -45,6 +47,13 @@ export class LineMessagingClient implements LineGateway {
     }
   }
 
+  async broadcast(messages: LineMessage[], retryKey: string): Promise<void> {
+    if (messages.length === 0 || messages.length > 5) throw new Error("A LINE broadcast holds one to five messages");
+    // 409 = this retry key was already accepted, so the friends already have it.
+    const status = await this.send(`${API}/broadcast`, { messages }, retryKey);
+    if (status !== 409 && (status < 200 || status >= 300)) throw new Error(`LINE broadcast failed (${status})`);
+  }
+
   async showLoading(userId: string, seconds: number): Promise<void> {
     await fetch("https://api.line.me/v2/bot/chat/loading/start", {
       method: "POST",
@@ -70,7 +79,7 @@ export class LineMessagingClient implements LineGateway {
   }
 }
 
-export type RecordedMessage = { at: string; to: string; via: "reply" | "push"; message: LineMessage };
+export type RecordedMessage = { at: string; to: string; via: "reply" | "push" | "broadcast"; message: LineMessage };
 
 /** Keeps messages in memory instead of sending them (simulator and tests). */
 export class RecordingLineGateway implements LineGateway {
@@ -91,6 +100,10 @@ export class RecordingLineGateway implements LineGateway {
 
   async push(to: string, messages: LineMessage[]): Promise<void> {
     for (const message of messages) this.sent.push({ at: this.clock(), to, via: "push", message });
+  }
+
+  async broadcast(messages: LineMessage[]): Promise<void> {
+    for (const message of messages) this.sent.push({ at: this.clock(), to: "*", via: "broadcast", message });
   }
 
   messagesFor(to: string): RecordedMessage[] {
