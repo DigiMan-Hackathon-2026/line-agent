@@ -314,7 +314,10 @@ describe("쿠리토모 LINE flow", () => {
       text: item.name,
       action: { type: "uri", uri: `https://liff.line.me/1234567890-fixture?item=${item.item_seq}` },
     });
-    expect(card.body.contents).toMatchObject([{ action: { type: "uri", uri: expect.stringContaining(`itemSeq=${item.item_seq}`) } }]);
+    expect(card.body.contents).toMatchObject([
+      { type: "text", text: expect.stringContaining("약사님의 설명을 따라주세요") },
+      { action: { type: "uri", uri: expect.stringContaining(`itemSeq=${item.item_seq}`) } },
+    ]);
     expect(JSON.stringify(card)).not.toContain("공식 원문");
   });
 
@@ -356,7 +359,7 @@ describe("쿠리토모 LINE flow", () => {
     const { agent } = setup(null, null, {
       flexCards: true, clinicPhoto: async () => ({ candidates: [], confirmed: null }), drugPhoto: async () => [],
     });
-    expect(JSON.stringify(agent.welcomeMessage())).toMatch(/한국 약과 클리닉 확인.*ansim:photo:clinic.*ansim:photo:drug/u);
+    expect(JSON.stringify(agent.welcomeMessage())).toMatch(/쿠리토모라고 해요.*ansim:photo:clinic.*ansim:photo:drug/u);
   });
 
   it("offers the native camera and the photo picker in both photo modes", async () => {
@@ -420,7 +423,7 @@ describe("쿠리토모 LINE flow", () => {
     expect(clinicLookup).toHaveBeenCalledTimes(1);
     if (action && action.type === "message") await agent.handleEvent(textEvent("address-confirmed", action.text));
     expect(clinicLookup).toHaveBeenCalledTimes(2);
-    expect(line.sent.at(-2)?.message).toMatchObject({ type: "flex", altText: expect.stringContaining("클리닉 공식 정보") });
+    expect(line.sent.at(-2)?.message).toMatchObject({ type: "flex", altText: expect.stringContaining("클리닉 정보 확인 결과") });
   });
 
   it("opens only the explicitly selected clinic branch through the Kurinikku candidate API", async () => {
@@ -668,7 +671,7 @@ describe("쿠리토모 LINE flow", () => {
     for (const id of ["first", "first-retake"]) {
       await agent.handleEvent(image(id));
       expect(line.sent.at(-1)?.message).toMatchObject({
-        type: "text", text: expect.stringContaining("약 이름을 읽지 못했어요"),
+        type: "text", text: expect.stringContaining("글자가 선명하게 보이도록"),
         quickReply: { items: [{ type: "action", action: { type: "cameraRoll", label: "写真を送る · 사진 보내기" } }] },
       });
     }
@@ -824,18 +827,18 @@ describe("쿠리토모 LINE flow", () => {
     expect(line.sent.at(-1)?.message).toMatchObject({
       type: "flex", altText: expect.stringContaining("약 포장 사진 보내기"),
       quickReply: { items: [
-        { action: { type: "camera", label: "撮影する · 사진 찍기" } },
-        { action: { type: "cameraRoll", label: "写真を選ぶ · 사진 고르기" } },
+        { action: { type: "camera", label: "写真を撮る · 이미지 찍기" } },
+        { action: { type: "cameraRoll", label: "写真を選ぶ · 이미지 고르기" } },
       ] },
     });
     const notice = line.sent.at(-1)?.message;
     const detail = notice?.type === "flex" && notice.contents.type === "bubble" ? notice.contents.body.contents[0] : null;
     expect(detail).toMatchObject({
       type: "text",
-      text: expect.stringContaining("写真を1枚送ってください。\n処方箋や個人情報"),
+      text: expect.stringContaining("画像を1枚送ってください。\n大切な個人情報の取り扱いにご注意ください。"),
     });
     expect(detail).toMatchObject({
-      text: expect.stringContaining("사진 한 장을 보내 주세요.\n처방전이나 개인정보"),
+      text: expect.stringContaining("이미지를 한 장 보내주세요.\n소중한 개인정보는 조심해 주세요."),
     });
     expect(detail).toMatchObject({ text: expect.stringContaining("Gemini가 사진을 읽어요.") });
     expect(loadImage).not.toHaveBeenCalled();
@@ -942,7 +945,7 @@ describe("쿠리토모 LINE flow", () => {
     expect(match.mock.calls).toEqual([[["타이레놀정 500mg"]], [["타이레놀정500밀리그람"]]]);
     expect(info).toHaveBeenCalledTimes(2);
     expect(output()).toContain("의약품 공식 정보");
-    expect(output()).toContain("사진 유형을 고른 뒤 사진을 보내 주세요");
+    expect(output()).toContain("쿠리토모를 시작해주세요!");
   });
 
   it("requires the full clinic building number", async () => {

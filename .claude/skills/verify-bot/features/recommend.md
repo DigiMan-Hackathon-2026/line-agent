@@ -4,7 +4,7 @@ With `ANSIM_SPONSORS=data/ansim/sponsors.demo.json` in `.env.local`, the help ca
 
 ## Sub-features
 
-- `help-recommend-button` the help card lists `おすすめ · 추천` below `広告写真 · 클리닉 광고` and `薬の箱 · 약 포장`. Proven 2026-11-29 (`artifacts/20261129-043109-help-recommend`).
+- `help-recommend-button` the help card lists `おすすめ · 추천` below `クリニック画像 · 병원 이미지` and `医薬品画像 · 약 이미지`. Proven 2026-11-29 (`artifacts/20261129-043109-help-recommend`) with the wording before Doc2-11; not re-proven since.
 - `recommend-card` tapping it gets the sponsored card. Proven 2026-11-29 (`artifacts/20261129-043236-recommend`).
 - `recommend-empty` no sponsor contract covers today (UTC+9) → text `今おすすめできる広告はありません。` (unit-tested, not driven).
 
@@ -23,11 +23,11 @@ Step 1, the help card (`evidence.ts start help-recommend`):
 
 - **Show the menu.** If the message box shows instead of the menu, tap `키보드 버튼` (`chat_ui_oa_show_bottombar_icon`).
 - **Tap `使い方`.** The menu is one ImageView (`oa_richmenu_imageview`, at=0,1679 size=1080x364). Three equal cells: right centre = `900,1861`. Wait ~3 s and list.
-- **See the reply.** A Flex row with eyebrow `クリトモ · 쿠리토모`, title `韓国の薬やクリニックを確認\n한국 약과 클리닉 확인`, and TextViews `広告写真 · 클리닉 광고`, `薬の箱 · 약 포장`, `おすすめ · 추천` (no resource id; find by text).
+- **See the reply.** A Flex row with eyebrow `クリトモ · 쿠리토모`, title `はじめまして。私はクリトモです。\n반가워요. 저는 쿠리토모라고 해요.`, and TextViews `クリニック画像 · 병원 이미지`, `医薬品画像 · 약 이미지`, `おすすめ · 추천` (no resource id; find by text).
 - **Fit the screen.** Collapse the menu by tapping the bar `chat_ui_oa_bottombar_promotion_menu_button` (`クリトモ · 쿠리토모`), and swipe down ~300 px from `540,600` until the user bubble `使い方` and the `おすすめ · 추천` button show together. `mobile_save_screenshot` → `<dir>/screen.png`.
 - **Proof.**
   ```bash
-  npx tsx .claude/skills/verify-bot/scripts/evidence.ts check --dir "<dir>" --since "<since>" --type message --text '使い方' --expect '^クリトモ · 쿠리토모 · 韓国の薬やクリニックを確認 · 한국 약과 클리닉 확인$'
+  npx tsx .claude/skills/verify-bot/scripts/evidence.ts check --dir "<dir>" --since "<since>" --type message --text '使い方' --expect '^クリトモ · 쿠리토모 · はじめまして。私はクリトモです。 · 반가워요. 저는 쿠리토모라고 해요.$'
   ```
   The log `reply` is the Flex `altText`: pass when it equals the card's eyebrow + ` · ` + title (the title's line break shown as ` · `).
 
