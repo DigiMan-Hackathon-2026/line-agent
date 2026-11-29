@@ -10,6 +10,16 @@ LINE에 클리닉 광고와 약 포장 사진을 보내면 심평원·식약처 
 
 공개 LINE 웹훅은 찍으면 안심을 실행합니다. `/dev/line-agent`와 `/dev/line-agent/console`은 로컬 리허설에 사용합니다. 이 리허설에서는 식당 예약 시나리오를 테스트 데이터로 사용합니다.
 
+## 아키텍처
+
+AWS 서울 리전에서 웹훅(web), 사진 처리(worker), 통화·관리자 화면(call) 세 ECS 서비스로 나뉘어 돌아갑니다. web이 LINE 이벤트를 SQS FIFO 큐에 넣고, 두 가용 영역의 worker가 꺼내 처리하며, RDS는 Multi-AZ입니다. 자세한 설명은 [분산 운영 구조](docs/DISTRIBUTED_RUNTIME.md)에 있습니다.
+
+![도레도레 AWS 구성도: CloudFront, 내부 ALB, 2a·2c에 나뉜 web·worker·call 서비스, SQS 큐, Multi-AZ RDS](docs/images/doredore-aws-architecture.png)
+
+사진 한 장이 답장이 되기까지의 흐름입니다.
+
+![사진 처리 흐름: LINE → CloudFront → ALB → web → SQS FIFO → worker → clinic·drug·매칭 모델 → 답장](docs/images/doredore-ops-1-photo-flow.png)
+
 ## 이전 프로젝트 기록
 
 아래 문서와 설정 예시는 이전 여기서울 웹·PWA 개발 기록입니다. 퀘스트·지하철·역 도감 화면과 관련 웹 API는 이 저장소의 실행 범위에서 제외했습니다. 기존 설계, 리서치와 DB 마이그레이션 이력은 참고용으로 보존합니다.
