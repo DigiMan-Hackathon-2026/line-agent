@@ -28,7 +28,8 @@ Each feature file has an H1, one paragraph of user-visible behavior, then exactl
 
 ## Features
 
-- [usage help](./help.md): any text that is not a query (e.g. `使い方`, also the rich menu's left button) gets the bilingual photo guide.
+- [usage help](./help.md): any text that is not a query (e.g. `使い方`, also the Kuritomo rich menu's right cell; recipe not yet re-driven on the new code) gets the bilingual photo guide.
 - [medicine lookup](./drug-query.md): `薬 <Korean product name and strength>` looks the medicine up; with Kusuri on it sends the official card and a pharmacist question, with it off it answers that official data could not be loaded.
 - [clinic lookup](./clinic-query.md): `クリニック <name and address>` checks the clinic against official data; with no catalog or service it answers that no matching record was found.
+- [rich menu: medicine box photo](./richmenu-drug-photo.md): the Kuritomo menu's middle cell `薬の箱を撮る` gets the Flex photo guide and the camera / photo-picker quick replies.
 - [clinic lookup, catalog hit](./clinic-catalog.md): with the demo catalog in `.env.local`, `クリニック 데이뷰의원 서울 강남구 강남대로 494` gets the official clinic card and reception questions.
