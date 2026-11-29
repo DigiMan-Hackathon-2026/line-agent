@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
 const WIDTH = 2500;
-const ROW_HEIGHT = 843;
+const ROW_HEIGHT = 600;
 const HEIGHT = ROW_HEIGHT * 2;
 const edges = [0, 833, 1667, WIDTH];
 const columns = edges.length - 1;
@@ -47,10 +47,10 @@ async function renderImage() {
       body{margin:0;color:#193b30;font-family:'Noto Sans CJK JP','Yu Gothic','Meiryo',sans-serif}
       [lang=ko]{font-family:'Noto Sans CJK KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif}
       main{width:${WIDTH}px;height:${HEIGHT}px;display:grid;grid-template-columns:${gridColumns};grid-template-rows:repeat(2,${ROW_HEIGHT}px)}
-      .cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;box-shadow:inset -2px -2px #193b3022}
+      .cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;box-shadow:inset -2px -2px #193b3022}
       .camera{background:#deeddc}.pill{background:#f5ead8}.phone{background:#e3ecf5}.help{background:#fffefb}
       .booking{background:#193b30;color:#fffefb}
-      .icon{position:relative;display:grid;place-items:center;width:124px;height:124px;border:9px solid currentColor;margin-bottom:25px}
+      .icon{position:relative;display:grid;place-items:center;width:124px;height:124px;border:9px solid currentColor;margin-bottom:14px}
       .camera .icon{width:142px;height:99px;border-radius:20px}
       .camera .icon::after{content:'';width:48px;height:48px;border:8px solid currentColor;border-radius:50%}
       .pill .icon{width:146px;height:78px;border-radius:99px;transform:rotate(-45deg)}
