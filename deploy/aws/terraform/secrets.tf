@@ -9,6 +9,7 @@ locals {
     production_database      = { name = "doredore-production/database" }
     production_admin_access  = { name = "doredore-production/admin-access", description = "Private Doredore administrator login" }
     production_clinic_token  = { name = "doredore-production/clinic-token", description = "Shared token between the local clinic API and the LINE app" }
+    production_drug_mfds     = { name = "doredore-production/drug-mfds", description = "MFDS drug approval information API key for Kusuri" }
     production_monitor_token = { name = "doredore-production/monitor-token" }
   }
 }

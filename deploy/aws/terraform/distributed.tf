@@ -43,7 +43,13 @@ locals {
         ])
       }),
       local.production_containers["clinic"],
-      local.production_containers["drug"],
+      merge(local.production_containers["drug"], {
+        image = "${aws_ecr_repository.images["drug"].repository_url}@${local.worker_drug_image_digest}"
+        secrets = concat(local.production_containers["drug"].secrets, [{
+          name      = "MFDS_API_KEY"
+          valueFrom = aws_secretsmanager_secret.runtime["production_drug_mfds"].arn
+        }])
+      }),
       local.production_containers["matching"],
       local.production_containers["monitor"],
     ]

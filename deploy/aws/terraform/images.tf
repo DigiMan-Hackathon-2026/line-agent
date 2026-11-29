@@ -1,4 +1,5 @@
 locals {
+  worker_drug_image_digest = "sha256:d9a8f7a4b3af2099d59fa5433eb4b22af43cdcb2784675859c505d4ed0895cd9"
   image_digests = {
     production = {
       clinic   = "sha256:ad708ea73e375da67fb953f82b7fcab113c373a69c0f18efa618ab90ccf47bcb"

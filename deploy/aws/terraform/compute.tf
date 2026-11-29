@@ -29,7 +29,7 @@ locals {
       Action    = "sts:AssumeRole"
     }]
   })
-  production_secret_names = ["production_database", "production_line", "production_carrier", "production_voice", "production_monitor_token", "production_admin_access"]
+  production_secret_names = ["production_database", "production_line", "production_carrier", "production_voice", "production_monitor_token", "production_admin_access", "production_drug_mfds"]
 
   # Match the empty collections returned by ECS for existing task revisions.
   container_defaults = merge({ dockerLabels = {} }, {
