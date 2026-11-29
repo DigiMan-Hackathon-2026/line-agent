@@ -5,7 +5,7 @@
 // kept here instead. Values are plain JSON and expire on their own.
 import { createHmac } from "node:crypto";
 
-export type UserStateKind = "photo" | "clinic_offer";
+export type UserStateKind = "photo" | "clinic_offer" | "beauty_demo";
 
 export interface UserStateStore {
   get<T>(kind: UserStateKind, user: string, nowMs: number): Promise<T | null>;

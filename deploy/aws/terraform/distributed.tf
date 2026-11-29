@@ -99,7 +99,7 @@ locals {
           { name = "LINE_EVENT_WORKER", value = "on" },
           { name = "LINE_EVENT_WORKER_CONCURRENCY", value = "4" },
           { name = "ANSIM_CLINIC_CALL_URL", value = "http://operator.${aws_service_discovery_private_dns_namespace.internal.name}:3121" },
-        ], local.business_demo_environment, local.beauty_booking_environment)
+        ], local.business_demo_environment)
       }),
       local.production_containers["clinic"],
       merge(local.production_containers["drug"], {

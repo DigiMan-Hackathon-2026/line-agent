@@ -383,7 +383,6 @@ type Options = {
   matching?: MatchingLookup | null;
   clinicCalls?: ClinicCallGateway;
   businessDemoAllowed?: (userId: string) => boolean;
-  beautyBookingUrl?: string;
   clinicPilots?: () => Promise<ClinicPilotCatalog>;
   onPilotEvent?: (event: ClinicPilotEvent) => void;
   flexCards?: boolean;
@@ -484,8 +483,7 @@ export class AnsimAgent {
     const user = event.source.userId;
     const clinicDemo = clinicDemoStage(text, data);
     const beautyDemo = beautyDemoRequest(text, data);
-    const demoReply = clinicDemo ? () => clinicDemoReply(clinicDemo) : beautyDemo ? () => beautyDemoReply(beautyDemo, this.options.beautyBookingUrl) : null;
-    if (demoReply && !this.options.businessDemoAllowed?.(user)) return;
+    if ((clinicDemo || beautyDemo) && !this.options.businessDemoAllowed?.(user)) return;
     const clinicRetake = data === clinicRetakeData;
     const choice = text === photoActions.clinic.text || data === photoChoice.clinic.data || clinicRetake ? "clinic"
       : text === photoActions.drug.text || data === photoChoice.drug.data ? "drug" : null;
@@ -493,7 +491,7 @@ export class AnsimAgent {
     const clinicSelection = data?.startsWith("ansim-clinic:") ? data : null;
     const clinicCall = data?.startsWith(CLINIC_CALL_DATA) ? data : null;
     const pilot = this.options.clinicPilots && clinicPilotRequest(text, data);
-    if (event.type === "postback" && !choice && !candidateSelection && !clinicSelection && !clinicCall && !pilot && !demoReply) return;
+    if (event.type === "postback" && !choice && !candidateSelection && !clinicSelection && !clinicCall && !pilot && !clinicDemo && !beautyDemo) return;
     const trace = new Trace(this.options.report);
     const start = performance.now();
     trace.mark("received", "ok");
@@ -504,8 +502,10 @@ export class AnsimAgent {
         outcome = "duplicate";
         return;
       }
+      const demoReply = clinicDemo ? clinicDemoReply(clinicDemo)
+        : beautyDemo ? await beautyDemoReply(this.state, user, beautyDemo, this.options.clock()) : null;
       if (demoReply) {
-        await trace.step("reply", () => this.options.line.reply(event.replyToken, [demoReply()]));
+        await trace.step("reply", () => this.options.line.reply(event.replyToken, [demoReply]));
         outcome = "help";
         return;
       }

@@ -1,4 +1,4 @@
-import { seoulDate } from "../../modules/line-agent/time";
+import { seoulDate } from "../line-agent/time";
 
 type Copy = { ja: string; ko: string };
 export const areas = {

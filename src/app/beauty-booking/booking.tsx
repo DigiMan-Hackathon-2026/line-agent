@@ -4,7 +4,7 @@ import Script from "next/script";
 import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useLocale } from "../../components/locale-provider";
 import branding from "../../modules/ansim/branding.json";
-import { areas, availableTime, closedDay, readBookings, shops, times, type Area, type Booking, type Time } from "./catalog";
+import { areas, availableTime, closedDay, readBookings, shops, times, type Area, type Booking, type Time } from "../../modules/ansim/beauty-catalog";
 import styles from "./booking.module.css";
 
 const copy = {

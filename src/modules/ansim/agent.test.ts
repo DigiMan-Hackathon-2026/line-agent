@@ -28,7 +28,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "businessDemoAllowed" | "beautyBookingUrl" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
+  photos?: Partial<Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "businessDemoAllowed" | "clock" | "state" | "clinicSelect" | "clinicPilots" | "onPilotEvent">>) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -105,10 +105,10 @@ it("runs the clinic demo for the permitted user without a real call or pilot eve
   expect(onPilotEvent).not.toHaveBeenCalled();
 });
 
-it("keeps the selected time through the beauty demo and shows the shop fee after the sample visit", async () => {
+it("completes and cancels a booking from LINE cards, with a shop settlement example", async () => {
   const clinicCalls = { offer: vi.fn(), handle: vi.fn(), offerByName: vi.fn() };
   const onPilotEvent = vi.fn();
-  const { agent, line, output } = setup(null, null, {
+  const { agent, line } = setup(null, null, {
     flexCards: true, businessDemoAllowed: (id) => id === "user", clinicCalls, onPilotEvent,
   });
   expect(JSON.stringify(agent.welcomeMessage())).not.toContain("퍼스널컬러 예약 데모");
@@ -117,47 +117,75 @@ it("keeps the selected time through the beauty demo and shows the shop fee after
   expect(line.sent).toHaveLength(0);
 
   await agent.handleEvent(textEvent("beauty-start", "!퍼스널컬러데모"));
-  expect(output()).toContain("DigiMan 컬러 스튜디오");
-  const press = async (step: string, id: string) => {
-    const data = `ansim-beauty-demo:${step}`;
-    expect(candidateActions(line.sent.at(-1)!.message).map((action) => action.data)).toContain(data);
-    await agent.handleEvent(chooseDrug(id, data));
+  const latest = () => line.sent.at(-1)!.message;
+  const current = () => JSON.stringify(latest());
+  const press = async (key: string) => {
+    const action = candidateActions(latest()).find(({ data }) => data.endsWith(":" + key));
+    expect(action).toBeDefined();
+    await agent.handleEvent(chooseDrug("beauty-" + line.sent.length, action!.data));
+    return action!.data;
   };
-  await press("slots", "beauty-slots");
-  const slotButtons = bubbles(line.sent.at(-1)!.message)[0].body?.contents.filter((node) => node.type === "button");
-  expect(slotButtons?.map(({ style, color }) => ({ style, color }))).toEqual([
-    { style: "primary", color: cardColors.forest },
-    { style: "primary", color: cardColors.forest },
-  ]);
-  await press("review:13", "beauty-select-13");
-  expect(JSON.stringify(line.sent.at(-1)!.message)).toContain("토요일 13:00");
-  await press("slots", "beauty-change");
-  await press("review:16", "beauty-select-16");
-  const review = JSON.stringify(line.sent.at(-1)!.message);
-  expect(review).toContain("토요일 16:00");
-  expect(review).toContain("12만 원");
-  expect(review).toContain("숍 직원이 일본어로 진행");
-  await press("confirmed:16", "beauty-confirm");
-  expect(JSON.stringify(line.sent.at(-1)!.message)).toContain("토요일 16:00");
-  await press("visited:16", "beauty-visit");
-  await press("settlement", "beauty-settlement");
-  const settlement = JSON.stringify(line.sent.at(-1)!.message);
-  expect(settlement).toContain("숍 부담 예약 수수료");
-  expect(settlement).toContain("15% · 18,000ウォン · 1만 8천 원");
+
+  expect(current()).toContain("DigiMan 컬러 스튜디오");
+  expect(current()).toContain("드레이프룸 성수");
+  await press("color-note");
+  await press("makeup");
+  await press("page");
+  expect(current()).toContain("이전 주 보기");
+  await press("page");
+  expect(candidateActions(latest()).some(({ data }) => data.endsWith(":2026-11-30"))).toBe(false);
+  await press("2026-12-01");
+  expect(current()).not.toContain("16:00");
+  const slotButtons = bubbles(latest())[0].body.contents.filter((node) => node.type === "button");
+  expect(slotButtons[0]).toMatchObject({ style: "primary", color: cardColors.forest });
+  await press("2");
+  await press("2");
+  expect(current()).toContain("컬러노트 명동");
+  expect(current()).toContain("13:00");
+  expect(current()).toContain("2명");
+  expect(current()).toContain("340,000원");
+  expect(current()).toContain("일본어로 진행");
+  expect(current()).toContain("무료 취소");
+
+  const save = await press("book");
+  expect(current()).toContain("데모 예약을 저장했어요");
+  await press("visited");
+  await press("settlement");
+  expect(current()).toContain("숍 부담 예약 수수료");
+  expect(current()).toContain("15% · 51,000ウォン · 51,000원");
+  await press("booked");
+  await press("cancel");
+  await press("booked");
+  expect(current()).toContain("데모 예약을 저장했어요");
+  await press("cancel");
+  await press("cancelled");
+  expect(current()).toContain("데모 예약을 취소했어요");
+  await agent.handleEvent(chooseDrug("beauty-stale-save", save));
+  expect(current()).toContain("데모 예약을 취소했어요");
+  expect(current()).toContain("현재 단계의 카드를 다시 보냈어요");
+  expect(line.sent.every(({ message }) => !JSON.stringify(message).includes('"type":"uri"'))).toBe(true);
   expect(clinicCalls.offer).not.toHaveBeenCalled();
   expect(clinicCalls.handle).not.toHaveBeenCalled();
   expect(clinicCalls.offerByName).not.toHaveBeenCalled();
   expect(onPilotEvent).not.toHaveBeenCalled();
 });
 
-it("offers the booking page on the beauty intro without removing the chat path", async () => {
-  const beautyBookingUrl = "https://liff.line.me/1234567890-beauty";
-  const { agent, line } = setup(null, null, { businessDemoAllowed: () => true, beautyBookingUrl });
-  await agent.handleEvent(textEvent("beauty-web", "!퍼스널컬러데모"));
-  const message = line.sent[0].message;
-  const start = bubbles(message)[0].body?.contents.find((node) => node.type === "button" && node.action.type === "uri");
-  expect(start).toMatchObject({ action: { type: "uri", uri: beautyBookingUrl } });
-  expect(candidateActions(message)).toContainEqual(expect.objectContaining({ data: "ansim-beauty-demo:slots" }));
+it("resumes a beauty demo across workers and opens a new session after expiry", async () => {
+  const state = new MemoryUserStateStore();
+  let now = "2026-11-28T00:00:00Z";
+  const options = { businessDemoAllowed: () => true, state, clock: () => now };
+  const first = setup(null, null, options);
+  await first.agent.handleEvent(chooseDrug("older-card", "ansim-beauty-demo:slots"));
+  const shop = candidateActions(first.line.sent[0].message)[0];
+  const second = setup(null, null, options);
+  await second.agent.handleEvent(chooseDrug("beauty-store", shop.data));
+  expect(second.output()).toContain("메뉴 선택");
+  await first.agent.handleEvent(textEvent("beauty-resume", "!カラー診断デモ"));
+  const message = first.line.sent.at(-1)!.message;
+  expect(JSON.stringify(message)).toContain("메뉴 선택");
+  now = "2026-11-29T00:00:01Z";
+  await second.agent.handleEvent(chooseDrug("beauty-expired", candidateActions(message)[0].data));
+  expect(JSON.stringify(second.line.sent.at(-1)!.message)).toContain("숍 선택");
 });
 
 describe("clinic pilot", () => {

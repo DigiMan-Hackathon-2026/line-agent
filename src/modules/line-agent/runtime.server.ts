@@ -15,7 +15,6 @@ import { drugDetailLiffId } from "../ansim/drug-info";
 import { CallBoard } from "./call-board";
 import { readLineAgentConfig, type LineAgentConfig } from "./config";
 import { LineMessagingClient, RecordingLineGateway, type LineGateway } from "./line/client";
-import { lineLiffId } from "./line/liff";
 import type { LineMessage } from "./line/types";
 import { getRuntimeDatabasePool } from "../../db/runtime.server";
 import { PostgresAgentStore } from "./postgres-store";
@@ -274,7 +273,6 @@ function createRuntime(): LineAgentRuntime {
   const clinicPilots = clinicPilotCatalog(process.env.ANSIM_CLINIC_PILOT_FILE);
   const businessDemoUserId = process.env.ANSIM_CLINIC_DEMO_USER_ID?.trim() || null;
   const businessDemoUserHash = process.env.ANSIM_CLINIC_DEMO_USER_SHA256?.trim() || null;
-  const beautyBookingLiffId = lineLiffId(process.env.ANSIM_BEAUTY_BOOKING_LIFF_URL);
   const drugs = kusuriLookup(process.env.ANSIM_KUSURI_URL);
   const matching = chikumyeonLookup(process.env.ANSIM_MATCHING_URL);
   const clinicLookup = kurinikkuLookup(process.env.ANSIM_KURINIKKU_URL, process.env.ANSIM_KURINIKKU_TOKEN);
@@ -291,7 +289,7 @@ function createRuntime(): LineAgentRuntime {
     simulatorImages.delete(id);
     return image ?? null;
   };
-  // Per-user photo state is shared through the database when there is one, so any
+  // Per-user state is shared through the database when there is one, so any
   // worker reading the event queue can continue a user's conversation.
   const userStateDb = store instanceof PostgresAgentStore ? getRuntimeDatabasePool() : null;
   const userState: UserStateStore = userStateDb ? new PostgresUserStateStore(userStateDb, config.keySecret) : new MemoryUserStateStore();
@@ -312,7 +310,6 @@ function createRuntime(): LineAgentRuntime {
   const photoSimulator = process.env.ANSIM_SIMULATOR === "photos"
     ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true,
       businessDemoAllowed: () => true,
-      beautyBookingUrl: URL.parse("/beauty-booking", config.origin)?.href,
       onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: true }), }) : null;
   const runtime: LineAgentRuntime = {
     config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, clinicCalls, clinicCallToken, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
@@ -320,7 +317,6 @@ function createRuntime(): LineAgentRuntime {
       ...ansimOptions(lineReplies, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
       businessDemoAllowed: (userId) => userId === businessDemoUserId
         || (businessDemoUserHash !== null && createHash("sha256").update(userId).digest("hex") === businessDemoUserHash),
-      beautyBookingUrl: beautyBookingLiffId ? `https://liff.line.me/${beautyBookingLiffId}` : undefined,
       drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report, state: userState,
       onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: false }),
     })),
