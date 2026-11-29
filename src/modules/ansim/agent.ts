@@ -6,7 +6,7 @@ import { ansimCard, cardColors, DRUG_DETAIL_LABEL, DRUG_INFO_LABEL, DRUG_PURPOSE
 import { formatDrugInfo, officialDrugUrl, type DrugCandidate, type DrugInfo } from "./drug-info";
 import branding from "./branding.json";
 import menu from "./menu.json";
-import { CLINIC_CALL_DATA, type ClinicCallGateway } from "./clinic-calls";
+import { CLINIC_CALL_DATA, clinicCallCommand, type ClinicCallGateway } from "./clinic-calls";
 import { clinicPilotReply, clinicPilotRequest, type ClinicPilotCatalog, type ClinicPilotEvent } from "./clinic-pilot";
 import { Trace, type Outcome, type Reporter } from "./telemetry";
 import { MemoryUserStateStore, type UserStateStore } from "./user-state";
@@ -48,6 +48,7 @@ export interface MatchingLookup {
 const photoHelp = "種類を選んでから写真を送ってください。\n診療所の名前や薬の名前と規格を入力して調べることもできます。\n\n사진 유형을 고른 뒤 사진을 보내 주세요.\n병원 이름이나 약 이름·함량을 입력해서 조회할 수도 있어요.";
 const choosePhotoFirst = "下のボタンで種類を選んでから、写真を送り直してください。\n\n아래 버튼에서 사진 유형을 고른 뒤 사진을 다시 보내 주세요.";
 const photoActions = { clinic: menu.clinic, drug: menu.drug };
+const CALL_PROMPT = "電話したいクリニックの名前を、次のように送ってください。\n!クリニック DigiMan医院\n\n전화할 병원 이름을 이렇게 보내 주세요.\n!클리닉 DigiMan의원";
 type PhotoKind = keyof typeof photoActions;
 const photoChoice: Record<PhotoKind, Extract<LineAction, { type: "postback" }>> = {
   clinic: { type: "postback", label: "広告写真 · 클리닉 광고", displayText: "広告写真 · 클리닉 광고", data: "ansim:photo:clinic" },
@@ -517,6 +518,22 @@ export class AnsimAgent {
           await calls.handle(user, clinicCall, event.replyToken).catch(() =>
             this.options.line.reply(event.replyToken, [message("電話の操作を処理できませんでした。\n\n전화 요청을 처리하지 못했어요.")]));
         }
+        outcome = "help";
+        return;
+      }
+      // Rich menu "電話する · 전화하기" asks for a clinic; "!클리닉 <name>" offers a call to that phone book clinic.
+      const callRequest = clinicCallCommand(text);
+      const calls = this.options.clinicCalls;
+      let callReply: LineMessage | null = null;
+      if (text === menu.call.text) callReply = message(CALL_PROMPT);
+      else if (callRequest?.strict && !calls?.offerByName) callReply = message("今は電話を受け付けていません。\n\n지금은 전화를 걸 수 없어요.");
+      else if (callRequest && calls?.offerByName) {
+        const failed = message("電話の準備ができませんでした。少し待ってからもう一度送ってください。\n\n전화를 준비하지 못했어요. 잠시 뒤 다시 보내 주세요.");
+        // "!클리닉 …" for a clinic that is not in the phone book stays the information lookup below.
+        callReply = await calls.offerByName(user, callRequest.name, callRequest.strict).catch(() => (callRequest.strict ? failed : null));
+      }
+      if (callReply) {
+        await trace.step("reply", () => this.options.line.reply(event.replyToken, [callReply]));
         outcome = "help";
         return;
       }

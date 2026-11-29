@@ -3,7 +3,7 @@ import "server-only";
 import { createHmac, randomUUID } from "node:crypto";
 import { DiningAgent } from "./agent";
 import { AnsimAgent } from "../ansim/agent";
-import { CLINIC_CALL_PREFIX, ClinicCalls, clinicCallOperatorUrl, clinicCallProxy } from "../ansim/clinic-calls";
+import { CLINIC_CALL_PREFIX, ClinicCalls, clinicCallOperatorUrl, clinicCallProxy, sameClinicName } from "../ansim/clinic-calls";
 import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup, kurinikkuSelect } from "../ansim/matching.server";
 import { MemoryUserStateStore, PostgresUserStateStore, type UserStateStore } from "../ansim/user-state";
 import { ReplyFallbackGateway } from "./line/reply-fallback";
@@ -223,9 +223,18 @@ function createRuntime(): LineAgentRuntime {
       && toKoreanDomestic(target.phone) !== null);
     return targets.length === 1 ? targets[0]! : null;
   };
+  // "!클리닉 <name>": the one callable clinic with that name in the phone book (switch on).
+  const clinicByName = async (name: string) => {
+    if ((await switches.current("ai_calls"))?.enabled === false) return null;
+    const targets = (await callTargets.list()).filter((target) =>
+      target.kind === "clinic" && target.clinicRef !== null && target.callable && target.consent === "consented"
+      && toKoreanDomestic(target.phone) !== null
+      && (sameClinicName(target.nameKo, name) || (target.nameJa !== null && sameClinicName(target.nameJa, name))));
+    return targets.length === 1 ? targets[0]! : null;
+  };
   const clinicCalls = clinicCallMode === "operator" && clinicCallToken && adminDatabase && clinicCarrier && accessToken
     ? new ClinicCalls({
-      db: adminDatabase, line: realLine, target: clinicTarget, log: (event) => log(event, {}),
+      db: adminDatabase, line: realLine, target: clinicTarget, findByName: clinicByName, log: (event) => log(event, {}),
       async place(attemptId, clinicName, clinicRef, phoneRef) {
         const target = await clinicTarget(clinicRef);
         if (!target || target.phoneRef !== phoneRef) throw new CallPlacementRejected(CALLS_STOPPED_MESSAGE);

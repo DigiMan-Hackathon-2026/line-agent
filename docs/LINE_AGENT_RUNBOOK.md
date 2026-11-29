@@ -76,7 +76,7 @@ open http://localhost:3000/dev/line-agent
 
 카드 위 역 이미지는 `public/line-agent/hero/<역코드>.png`이고, 역을 추가하면 `node scripts/line/render-hero-images.mjs`로 다시 만든다. LINE은 HTTPS 이미지만 읽으므로 `APP_ORIGIN`이 HTTPS일 때만 붙는다.
 
-현재 고정 메뉴는 쿠리토모 서비스의 `광고 찍기`, `약 포장 찍기`, `사용법`을 제공한다. 로컬 미리보기와 메뉴 이미지 생성 방법은 [쿠리토모 실행 문서](ANSIM_RUNBOOK.md#카드와-메뉴-미리보기)를 참고한다.
+현재 고정 메뉴는 쿠리토모 서비스의 `광고 찍기`, `약 포장 찍기`, `전화하기`, `사용법`을 제공한다. 로컬 미리보기와 메뉴 이미지 생성 방법은 [쿠리토모 실행 문서](ANSIM_RUNBOOK.md#카드와-메뉴-미리보기)를 참고한다.
 
 ### 고정 공개 주소 (Tailscale Funnel)
 

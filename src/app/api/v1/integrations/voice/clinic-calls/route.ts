@@ -23,6 +23,10 @@ export async function POST(request: Request) {
     const action = await clinicCalls.offer(userId, { name, address, opening });
     return Response.json({ action }, { headers: { "cache-control": "no-store" } });
   }
+  if (body.kind === "name" && typeof body.name === "string" && body.name.trim().length > 0 && body.name.length <= 60) {
+    const message = await clinicCalls.offerByName(userId, body.name.trim(), body.strict !== false);
+    return Response.json({ message }, { headers: { "cache-control": "no-store" } });
+  }
   if (body.kind === "action" && typeof body.data === "string" && body.data.length <= 100
       && typeof body.replyToken === "string" && body.replyToken.length > 0 && body.replyToken.length <= 512) {
     await clinicCalls.handle(userId, body.data, body.replyToken);
