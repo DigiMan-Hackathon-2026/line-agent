@@ -19,6 +19,28 @@ variable "worker_line_image_digest" {
   }
 }
 
+variable "web_line_image_digest" {
+  description = "Optional LINE image digest for the public web task."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.web_line_image_digest == null || can(regex("^sha256:[0-9a-f]{64}$", var.web_line_image_digest))
+    error_message = "The web image must be an ECR SHA-256 digest."
+  }
+}
+
+variable "beauty_booking_liff_url" {
+  description = "Optional LINE LIFF URL that enables the synthetic beauty booking preview."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.beauty_booking_liff_url == null || can(regex("^https://liff\\.line\\.me/[0-9]+-[A-Za-z0-9_-]+/?$", var.beauty_booking_liff_url))
+    error_message = "Use the HTTPS LIFF URL from the LINE Developers Console."
+  }
+}
+
 variable "business_demo_user_sha256" {
   description = "Optional SHA-256 of the LINE user allowed to open the two business demos."
   type        = string
@@ -47,18 +69,25 @@ locals {
   sidecar_settings = ["ANSIM_KURINIKKU_URL", "ANSIM_KUSURI_URL", "ANSIM_MATCHING_URL", "ANSIM_MONITOR_PORT"]
 
   line_container = local.production_containers["line"]
+  web_line_image = var.web_line_image_digest == null ? local.line_container.image : (
+    "${aws_ecr_repository.images["line"].repository_url}@${var.web_line_image_digest}"
+  )
   worker_line_image = var.worker_line_image_digest == null ? local.line_container.image : (
     "${aws_ecr_repository.images["line"].repository_url}@${var.worker_line_image_digest}"
   )
   business_demo_environment = var.business_demo_user_sha256 == null ? [] : [
     { name = "ANSIM_CLINIC_DEMO_USER_SHA256", value = var.business_demo_user_sha256 }
   ]
+  beauty_booking_environment = var.beauty_booking_liff_url == null ? [] : [
+    { name = "ANSIM_BEAUTY_BOOKING_LIFF_URL", value = var.beauty_booking_liff_url }
+  ]
 
   role_containers = {
     web = [merge(
       { for key, value in local.line_container : key => value if key != "dependsOn" },
       {
-        environment = concat([for setting in local.line_container.environment : setting if !contains(local.sidecar_settings, setting.name)], local.queue_environment)
+        image       = local.web_line_image
+        environment = concat([for setting in local.line_container.environment : setting if !contains(local.sidecar_settings, setting.name)], local.queue_environment, local.beauty_booking_environment)
       },
     )]
     worker = [
@@ -70,7 +99,7 @@ locals {
           { name = "LINE_EVENT_WORKER", value = "on" },
           { name = "LINE_EVENT_WORKER_CONCURRENCY", value = "4" },
           { name = "ANSIM_CLINIC_CALL_URL", value = "http://operator.${aws_service_discovery_private_dns_namespace.internal.name}:3121" },
-        ], local.business_demo_environment)
+        ], local.business_demo_environment, local.beauty_booking_environment)
       }),
       local.production_containers["clinic"],
       merge(local.production_containers["drug"], {

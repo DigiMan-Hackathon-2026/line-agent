@@ -26,6 +26,8 @@ clang -fmodules -framework Foundation -framework Vision scripts/ansim/vision-ocr
 
 사진 시뮬레이터에서 `예약 화면 열기`를 누르면 `/beauty-booking`으로 이동한다. 별도 포트에서는 `APP_ORIGIN`을 실행 중인 주소로 맞춘다. 예약 화면에는 가상 숍, 서울 시간 기준 날짜·시간, 인원과 총액, 예약 확인·취소가 있다. 예약 예시는 브라우저에만 저장한다. LINE 안에서 열려면 별도 Full LIFF 앱의 HTTPS 엔드포인트를 `/beauty-booking`으로 등록하고 `ANSIM_BEAUTY_BOOKING_LIFF_URL`에 발급 주소를 설정한다. 미설정 운영 채널은 기존 채팅 카드를 사용한다.
 
+AWS에서는 Terraform의 `beauty_booking_liff_url`로 LIFF 주소를 지정한다. 웹과 LINE 워커가 이 값을 받으며, ALB는 `/beauty-booking`과 예약 화면의 표지 이미지를 웹 서비스로 전달한다. 시연 계정은 `business_demo_user_sha256`으로 제한한다.
+
 모든 카드에 시연용 표시가 붙는다. 전화, 문의 전송, 예약, 결제, 파일럿 실적 집계는 발생하지 않는다. 전용 LINE 채팅에서 보려면 처리 환경의 `ANSIM_CLINIC_DEMO_USER_ID`에 시연자 한 명의 LINE 사용자 ID를 설정하고 같은 명령을 개인 채팅으로 보낸다. AWS 워커에서 시연할 때는 Terraform의 `business_demo_user_sha256`에 같은 ID의 SHA-256을 지정할 수 있다.
 
 LINE에서 상세 화면을 연결할 때는 LIFF 앱의 엔드포인트 URL을 앱의 HTTPS `/drug-info`로 지정하고 발급받은 기본 LIFF URL을 `ANSIM_DRUG_DETAIL_LIFF_URL`에 설정한다. 링크에는 식약처 공개 품목코드만 전달한다. LINE 안에서 `닫기`는 LIFF 창을 닫고 원래 대화로 돌아간다. 설정을 비워 두면 LINE 카드는 기존처럼 공식 정보를 카드에 바로 표시한다. 로컬 시뮬레이터는 LIFF 등록 없이 동작한다.

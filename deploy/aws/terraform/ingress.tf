@@ -95,6 +95,23 @@ resource "aws_lb_listener_rule" "service" {
   }
 }
 
+resource "aws_lb_listener_rule" "beauty_booking" {
+  count        = var.beauty_booking_liff_url == null ? 0 : 1
+  listener_arn = aws_lb_listener.listener.arn
+  priority     = 11
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.service["line"].arn
+  }
+
+  condition {
+    path_pattern {
+      values = ["/beauty-booking", "/beauty-booking/hero.jpg"]
+    }
+  }
+}
+
 resource "aws_cloudfront_vpc_origin" "origin" {
   vpc_origin_endpoint_config {
     arn                    = aws_lb.load_balancer.arn
