@@ -22,7 +22,7 @@ async function renderImage() {
   try {
     const page = await browser.newPage({ viewport: { width: WIDTH, height: HEIGHT } });
     const cells = buttons.map((button) => `<div class="cell ${button.icon}">
-      <div class="icon" aria-hidden="true">${button.icon === "help" ? "?" : ""}</div>
+      <div class="icon" aria-hidden="true">${button.icon === "help" ? "?" : button.icon === "phone" ? "☎" : ""}</div>
       <div lang="ja" class="ja">${button.ja}</div>
       <div lang="ko" class="ko">${button.ko}</div>
     </div>`).join("");
@@ -30,16 +30,17 @@ async function renderImage() {
       *{box-sizing:border-box}
       body{margin:0;color:#193b30;font-family:'Noto Sans CJK JP','Yu Gothic','Meiryo',sans-serif}
       [lang=ko]{font-family:'Noto Sans CJK KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif}
-      main{width:${WIDTH}px;height:${HEIGHT}px;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:#d7e3da}
+      main{width:${WIDTH}px;height:${HEIGHT}px;display:grid;grid-template-columns:repeat(${buttons.length},1fr);gap:4px;background:#d7e3da}
       .cell{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px}
-      .camera{background:#deeddc}.pill{background:#f5ead8}.help{background:#fffefb}
+      .camera{background:#deeddc}.pill{background:#f5ead8}.phone{background:#e3ecf5}.help{background:#fffefb}
       .icon{position:relative;display:grid;place-items:center;width:124px;height:124px;border:9px solid currentColor;margin-bottom:25px}
       .camera .icon{width:142px;height:99px;border-radius:20px}
       .camera .icon::after{content:'';width:48px;height:48px;border:8px solid currentColor;border-radius:50%}
       .pill .icon{width:146px;height:78px;border-radius:99px;transform:rotate(-45deg)}
       .pill .icon::after{content:'';width:8px;height:100%;background:currentColor}
       .help .icon{border-radius:50%;font-weight:800;font-size:72px}
-      .ja{font-weight:800;font-size:78px}.ko{font-size:62px;font-weight:500}
+      .phone .icon{border:none;font-size:132px;line-height:1}
+      .ja{font-weight:800;font-size:${buttons.length > 3 ? 68 : 78}px}.ko{font-size:${buttons.length > 3 ? 56 : 62}px;font-weight:500}
     </style></head><body><main>${cells}</main></body></html>`);
     await page.evaluate(() => document.fonts.ready);
     return await page.screenshot({ type: "png" });

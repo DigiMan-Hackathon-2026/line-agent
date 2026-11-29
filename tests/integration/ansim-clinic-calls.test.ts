@@ -92,4 +92,25 @@ describe("PostgreSQL clinic telephone workflow", () => {
       { speaker: "shop", text: "맞습니다." },
     ])).toEqual({ status: "unavailable" });
   });
+
+  it("offers a call by phone book name and places it only after yes", async () => {
+    const line = new RecordingLineGateway();
+    const resolve = vi.fn<() => Promise<CallTarget | null>>().mockResolvedValue(target);
+    const findByName = vi.fn<(name: string) => Promise<CallTarget | null>>(async (name) => (name === clinic.name ? target : null));
+    const place = vi.fn(async () => {});
+    const calls = new ClinicCalls({ db, line, target: resolve, findByName, place, log: vi.fn() });
+
+    const unknown = await calls.offerByName("user", "없는의원");
+    expect(JSON.stringify(unknown)).toContain("없는의원");
+    expect((await db.query("select count(*)::int n from ansim_clinic_calls")).rows[0].n).toBe(0);
+
+    const card = await calls.offerByName("user", clinic.name);
+    expect(JSON.stringify(card)).toContain("전화하시겠습니까");
+    const yes = JSON.stringify(card).match(/ansim-call:confirm:(clinic-[\da-f-]{36})/u)?.[1];
+    expect(yes).toBeDefined();
+    await calls.handle("someone else", `ansim-call:confirm:${yes}`, "t1");
+    expect(place).not.toHaveBeenCalled();
+    await calls.handle("user", `ansim-call:confirm:${yes}`, "t2");
+    expect(place).toHaveBeenCalledExactlyOnceWith(yes, clinic.name, target.clinicRef, target.phoneRef);
+  });
 });

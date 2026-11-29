@@ -3,14 +3,14 @@ import "server-only";
 import { createHmac, randomUUID } from "node:crypto";
 import { DiningAgent } from "./agent";
 import { AnsimAgent } from "../ansim/agent";
-import { CLINIC_CALL_PREFIX, ClinicCalls, clinicCallOperatorUrl, clinicCallProxy } from "../ansim/clinic-calls";
+import { CLINIC_CALL_PREFIX, ClinicCalls, clinicCallOperatorUrl, clinicCallProxy, sameClinicName } from "../ansim/clinic-calls";
 import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup, kurinikkuSelect } from "../ansim/matching.server";
 import { MemoryUserStateStore, PostgresUserStateStore, type UserStateStore } from "../ansim/user-state";
 import { ReplyFallbackGateway } from "./line/reply-fallback";
 import { ansimImageReader } from "../ansim/ocr.server";
 import { ansimReporter } from "../ansim/telemetry.server";
 import type { Trace } from "../ansim/telemetry";
-import { clinicCatalog, kusuriLookup } from "../ansim/adapters.server";
+import { clinicCatalog, clinicPilotCatalog, kusuriLookup } from "../ansim/adapters.server";
 import { drugDetailLiffId } from "../ansim/drug-info";
 import { CallBoard } from "./call-board";
 import { readLineAgentConfig, type LineAgentConfig } from "./config";
@@ -224,9 +224,18 @@ function createRuntime(): LineAgentRuntime {
       && toKoreanDomestic(target.phone) !== null);
     return targets.length === 1 ? targets[0]! : null;
   };
+  // "!클리닉 <name>": the one callable clinic with that name in the phone book (switch on).
+  const clinicByName = async (name: string) => {
+    if ((await switches.current("ai_calls"))?.enabled === false) return null;
+    const targets = (await callTargets.list()).filter((target) =>
+      target.kind === "clinic" && target.clinicRef !== null && target.callable && target.consent === "consented"
+      && toKoreanDomestic(target.phone) !== null
+      && (sameClinicName(target.nameKo, name) || (target.nameJa !== null && sameClinicName(target.nameJa, name))));
+    return targets.length === 1 ? targets[0]! : null;
+  };
   const clinicCalls = clinicCallMode === "operator" && clinicCallToken && adminDatabase && clinicCarrier && accessToken
     ? new ClinicCalls({
-      db: adminDatabase, line: realLine, target: clinicTarget, log: (event) => log(event, {}),
+      db: adminDatabase, line: realLine, target: clinicTarget, findByName: clinicByName, log: (event) => log(event, {}),
       async place(attemptId, clinicName, clinicRef, phoneRef) {
         const target = await clinicTarget(clinicRef);
         if (!target || target.phoneRef !== phoneRef) throw new CallPlacementRejected(CALLS_STOPPED_MESSAGE);
@@ -262,6 +271,8 @@ function createRuntime(): LineAgentRuntime {
   const clinicCallGateway = clinicCallMode === "proxy" && clinicCallToken && accessToken
     ? clinicCallProxy(clinicCallToken, clinicCallOperatorUrl(process.env.ANSIM_CLINIC_CALL_URL)) : undefined;
   const clinics = clinicCatalog(process.env.ANSIM_CLINIC_CATALOG);
+  const clinicPilots = clinicPilotCatalog(process.env.ANSIM_CLINIC_PILOT_FILE);
+  const clinicDemoUserId = process.env.ANSIM_CLINIC_DEMO_USER_ID?.trim();
   const drugs = kusuriLookup(process.env.ANSIM_KUSURI_URL);
   const matching = chikumyeonLookup(process.env.ANSIM_MATCHING_URL);
   const clinicLookup = kurinikkuLookup(process.env.ANSIM_KURINIKKU_URL, process.env.ANSIM_KURINIKKU_TOKEN);
@@ -289,7 +300,7 @@ function createRuntime(): LineAgentRuntime {
   const clinicSelect = kurinikkuSelect(process.env.ANSIM_KURINIKKU_URL, process.env.ANSIM_KURINIKKU_TOKEN);
   // Real LINE replies fall back to a push when the token is too old or refused.
   const ansimOptions = (line: LineGateway, loadImage: (id: string, trace: Trace) => Promise<Buffer | null>) => ({
-    line, store, clock, clinics, drugs, clinicLookup, matching, clinicPhoto, drugPhoto, loadImage, clinicSelect,
+    line, store, clock, clinics, drugs, clinicLookup, matching, clinicPhoto, drugPhoto, loadImage, clinicSelect, clinicPilots,
     async readImage(id: string, trace: Trace, loaded?: Buffer) {
       const image = loaded ?? await loadImage(id, trace);
       return image ? trace.step("ocr", () => readPrivateImage(image), (result) => result ? "ok" : "empty") : null;
@@ -300,16 +311,20 @@ function createRuntime(): LineAgentRuntime {
     const replies = new ReplyFallbackGateway(line, Date.now, (reason) => log("line.reply_pushed", { reason }));
     return withReplyFallback(replies, new AnsimAgent({
       ...ansimOptions(replies, loadLineImage), clinicCalls: clinicCallGateway, flexCards: process.env.ANSIM_CARD_STYLE === "flex",
+      clinicDemoAllowed: (userId) => userId === clinicDemoUserId,
       drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report, state: userState,
+      onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: false }),
     }));
   };
   const photoSimulator = process.env.ANSIM_SIMULATOR === "photos"
-    ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true }) : null;
+    ? new AnsimAgent({ ...ansimOptions(simulatorLine, loadSimulatorImage), flexCards: true,
+      clinicDemoAllowed: () => true,
+      onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: true }), }) : null;
   const runtime: LineAgentRuntime = {
     config, store, simulator, simulatorLine, simulatorImages, simulatorCalls, board, finishCall, clinicCalls, clinicCallToken, attemptToken, callTargets, phoneBook, callRecords, switches, callSwitch,
     lineEvents: config.eventLog ? withEventLog(realLine, lineAgent, appendJsonLine(config.eventLog)) : lineAgent(realLine),
     simulatorEvents: photoSimulator ?? simulator,
-    simulatorWelcome: photoSimulator?.welcomeMessage(),
+    simulatorWelcome: photoSimulator?.welcomeMessage(false, true),
   };
   // After a booking the agent pushes "time to leave" on its own: check every 15 seconds.
   const sweepReminders = async () => {

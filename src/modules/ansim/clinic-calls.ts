@@ -92,7 +92,23 @@ function resultCard(call: Call): LineMessage {
   });
 }
 
-export type ClinicCallGateway = Pick<ClinicCalls, "offer" | "handle">;
+export type ClinicCallGateway = Pick<ClinicCalls, "offer" | "handle"> & Partial<Pick<ClinicCalls, "offerByName">>;
+
+/**
+ * "!전화 DigiMan의원" / "！電話 DigiMan医院" always ask for a call (strict). "!클리닉 …" is
+ * also the clinic information command, so it asks for a call only when the name is a
+ * callable clinic in the phone book and otherwise falls back to the lookup.
+ */
+export function clinicCallCommand(text: string): { name: string; strict: boolean } | null {
+  const match = /^[!！]\s*(전화|電話|클리닉|병원|クリニック|病院)\s+(.{1,60})$/u.exec(text.trim());
+  return match ? { name: match[2]!.trim(), strict: match[1] === "전화" || match[1] === "電話" } : null;
+}
+
+/** Spaces and case do not matter when matching a phone book name ("DigiMan 의원" = "digiman의원"). */
+export function sameClinicName(a: string, b: string): boolean {
+  const key = (value: string) => value.normalize("NFKC").replace(/\s+/gu, "").toLowerCase();
+  return key(a) === key(b);
+}
 
 /** The operator that places clinic calls: the same task by default, or the call service by its private DNS name. */
 export function clinicCallOperatorUrl(value: string | undefined): string {
@@ -120,6 +136,11 @@ export function clinicCallProxy(token: string, endpoint = clinicCallOperatorUrl(
       const result: { action?: FlexButton } = await response.json();
       return result.action;
     },
+    async offerByName(userId, name, strict) {
+      const response = await request({ kind: "name", userId, name, strict }, 3000);
+      const result: { message?: LineMessage | null } = await response.json();
+      return result.message ?? null;
+    },
     async handle(userId, data, replyToken) {
       await request({ kind: "action", userId, data, replyToken }, 25_000);
     },
@@ -131,6 +152,8 @@ export class ClinicCalls {
     db: Queryable;
     line: LineGateway;
     target: (clinicRef: string) => Promise<CallTarget | null>;
+    /** The one callable clinic in the phone book with this name, for "!클리닉 <name>". */
+    findByName?: (name: string) => Promise<CallTarget | null>;
     place: (id: string, clinicName: string, clinicRef: string, phoneRef: string) => Promise<void>;
     log: (event: string) => void;
   }) {}
@@ -146,6 +169,33 @@ export class ClinicCalls {
       [id, userId, ref, clinic.name, clinic.address, target.phoneRef],
     );
     return callButton(id, "review", "通訳時間を聞く · 통역 시간 문의");
+  }
+
+  /**
+   * "!클리닉 <name>" without a clinic card: when the phone book has exactly one
+   * callable clinic with that name, ask "電話しますか？ · 전화하시겠습니까?" with
+   * yes/cancel. "Yes" goes through the same confirm step as the card's button.
+   */
+  async offerByName(userId: string, name: string, strict = true): Promise<LineMessage | null> {
+    const target = this.options.findByName ? await this.options.findByName(name) : null;
+    if (!target?.clinicRef) {
+      if (!strict) return null;
+      return status(`「${name}」には電話できません。\n番号簿に登録され、AI電話がオンのクリニックだけに電話できます。\n\n「${name}」에는 전화할 수 없어요.\n번호부에 등록되고 AI 전화가 켜진 병원에만 걸 수 있어요.`);
+    }
+    const id = CLINIC_CALL_PREFIX + randomUUID();
+    const clinicName = target.nameJa ? `${target.nameKo} · ${target.nameJa}` : target.nameKo;
+    const address = "番号簿のクリニック · 번호부에 등록된 병원";
+    await this.options.db.query(
+      `insert into ansim_clinic_calls (id, user_id, clinic_ref, clinic_name, address, phone_ref, state, expires_at)
+       values ($1, $2, $3, $4, $5, $6, 'reviewed', now() + interval '10 minutes')`,
+      [id, userId, target.clinicRef, clinicName, address, target.phoneRef],
+    );
+    return ansimCard({
+      tone: "clinic", title: "電話しますか？ · 전화하시겠습니까?",
+      rows: [{ label: clinicName, value: address }, { label: "質問 · 질문", value: QUESTION }],
+      detail: "「はい」を押すと、AIが韓国語で電話します。\n\n「예」를 누르면 AI가 한국어로 전화해요.",
+      actions: [callButton(id, "confirm", "はい · 예"), callButton(id, "cancel", "取り消す · 취소")],
+    });
   }
 
   async handle(userId: string, data: string, replyToken: string): Promise<void> {
