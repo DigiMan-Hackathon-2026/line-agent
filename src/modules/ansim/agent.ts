@@ -49,14 +49,14 @@ export interface MatchingLookup {
   drug(name: string): Promise<DrugMatch | null>;
 }
 
-const photoHelp = "種類を選んでから写真を送ってください。\n診療所の名前や薬の名前と規格を入力して調べることもできます。\n\n사진 유형을 고른 뒤 사진을 보내 주세요.\n병원 이름이나 약 이름·함량을 입력해서 조회할 수도 있어요.";
+const photoHelp = "画像をもとに、クリニックや医薬品の情報を確認するLINEサポートサービスです。\n韓国と日本の言葉の壁を越え、公式情報をもとに信頼できる情報をお届けします。\nクリトモを始めましょう！\n\n사용자님의 이미지를 바탕으로 클리닉 및 의약품 정보를 확인해주는 LINE 봇 도우미 서비스에요.\n한국과 일본의 언어장벽을 허물어, 공식 자료를 바탕으로 신뢰할 수 있는 정보를 제공해요.\n쿠리토모를 시작해주세요!";
 const choosePhotoFirst = "下のボタンで種類を選んでから、写真を送り直してください。\n\n아래 버튼에서 사진 유형을 고른 뒤 사진을 다시 보내 주세요.";
 const photoActions = { clinic: menu.clinic, drug: menu.drug };
 const CALL_PROMPT = "電話したいクリニックの名前を、次のように送ってください。\n!クリニック DigiMan医院\n\n전화할 병원 이름을 이렇게 보내 주세요.\n!클리닉 DigiMan의원";
 type PhotoKind = keyof typeof photoActions;
 const photoChoice: Record<PhotoKind, Extract<LineAction, { type: "postback" }>> = {
-  clinic: { type: "postback", label: "広告写真 · 클리닉 광고", displayText: "広告写真 · 클리닉 광고", data: "ansim:photo:clinic" },
-  drug: { type: "postback", label: "薬の箱 · 약 포장", displayText: "薬の箱 · 약 포장", data: "ansim:photo:drug" },
+  clinic: { type: "postback", label: "クリニック画像 · 병원 이미지", displayText: "クリニックの画像を送る · 병원 이미지 보내기", data: "ansim:photo:clinic" },
+  drug: { type: "postback", label: "医薬品画像 · 약 이미지", displayText: "医薬品の画像を送る · 약 이미지 보내기", data: "ansim:photo:drug" },
 };
 const clinicRetakeData = "ansim:photo:clinic:retake";
 const clinicRetakeButton: FlexButton = {
@@ -73,23 +73,24 @@ type Answer = { messages: LineMessage[]; outcome: Outcome; choices?: DrugChoices
 const photoNotice = {
   clinic: {
     title: "広告の写真を送る · 광고 사진 보내기",
-    detail: "クリニック名と住所が見える写真を1枚送ってください。\n個人情報は隠してください。\n\n병원 이름과 주소가 보이는 사진 한 장을 보내 주세요.\n개인정보는 가려 주세요.",
+    detail: "クリニック名と住所が写っている画像を1枚送ってください。\n大切な個人情報の取り扱いにご注意ください。\n\n병원 이름과 주소가 보이는 이미지를 한 장 보내주세요.\n소중한 개인정보는 조심해 주세요.",
     external: "画像は外部AIで読み取ります。\n외부 AI가 사진을 읽어요.",
   },
   drug: {
     title: "薬の箱の写真を送る · 약 포장 사진 보내기",
-    detail: "薬の名前と含有量（mgなど）が見える写真を1枚送ってください。\n処方箋や個人情報の写った写真は送らないでください。\n\n약 이름과 함량(mg 등)이 보이는 사진 한 장을 보내 주세요.\n처방전이나 개인정보가 보이는 사진은 보내지 마세요.",
+    detail: "医薬品名と含有量（mg）が写っている画像を1枚送ってください。\n大切な個人情報の取り扱いにご注意ください。\n\n약 이름과 함량(mg)이 보이는 이미지를 한 장 보내주세요.\n소중한 개인정보는 조심해 주세요.",
     external: "画像はGeminiで読み取ります。\nGemini가 사진을 읽어요.",
   },
 };
 const retry = "名前・支店名、または薬の名前が見える写真をもう一度送ってください。\n이름과 지점명 또는 약 이름이 보이는 사진을 다시 보내 주세요.";
-const drugPhotoRetry = "薬の名前を読み取れませんでした。\n名前がはっきり見える写真を送ってください。\n약 이름을 읽지 못했어요.\n이름이 잘 보이도록 다시 찍어 주세요.";
+const drugPhotoRetry = "写真の文字がはっきり見えません。文字がはっきり見えるように、写真を撮り直して送っていただけますか？\n사진 속 글자가 잘 보이지 않아요. 글자가 선명하게 보이도록 다시 찍어 보내주시겠어요?";
 const expiredChoices = "この項目は確認済みか、選択期限が切れています。\n이 항목은 이미 확인했거나 선택 시간이 지났어요.";
 const retakeMismatch = "選んだ薬を確認できませんでした。\nその箱だけを撮ってください。\n선택한 약을 확인하지 못했어요.\n그 약 상자만 다시 찍어 주세요.";
 const retakePhoto: LineMessage["quickReply"] = {
   items: [{ type: "action", action: { type: "camera", label: "撮り直す · 다시 찍기" } }],
 };
 const drugRetry = "公式情報を調べるには、箱に書かれた名前と規格を「!薬 名前 規格」の形で送ってください。\n공식 정보를 조회하려면 포장에 적힌 이름과 함량을 ‘!약 이름 함량’ 형식으로 보내 주세요.";
+const drugDosageNote = "正しい服用方法と用量は、薬剤師さんの説明に従ってください。\n정확한 복용 방법과 용량은 약사님의 설명을 따라주세요.";
 const unavailable = "公式情報を読み込めませんでした。\n少し待ってからもう一度お試しください。\n공식 정보를 불러오지 못했어요.\n잠시 뒤 다시 시도해 주세요.";
 const drugForm = /[가-힣]{2,}\s*(?:서방정|장용정|캡슐|캅셀|시럽|연고|크림|현탁액|과립|정)(?:\s*\d+(?:\.\d+)?\s*(?:밀리그램|밀리그람|mg|mcg|ml|밀리리터|g|그램|그람|%))?/giu;
 const dosageDescription = /^(?:흰색|백색|미백색|황색|노란색|원형|타원형|장방형|경질|연질|장용|서방|필름|코팅)*(?:정제?|캡슐|캅셀|시럽|연고|크림|현탁액|과립)$/u;
@@ -175,7 +176,7 @@ function drugChoiceCard(choice: DrugChoices) {
   });
   return ansimCard({
     tone: "drug",
-    title: choice.status === "partial" ? "名前の一部のみ読み取り · 이름 일부만 읽음" : "薬の規格を確認 · 약품 함량 확인",
+    title: choice.status === "partial" ? "名前の一部のみ読み取り · 이름 일부만 읽음" : "写真のお薬に似た候補が見つかりました。 · 사진 속 의약품과 비슷한 약을 찾았어요.",
     list: [`・${choice.name}`, ...(numbered ? labels.map((label, index) => `${index + 1}. ${label} (${choice.products[index].item_seq})`) : [])],
     detail: "箱の名前と含有量が同じ候補を選んでください。\n포장에 적힌 이름과 함량이 같은 후보를 골라 주세요.",
     actions,
@@ -280,9 +281,9 @@ function clinicsAtAddress(matches: Clinic[], input: string) {
 
 function clinicMessages({ matches, addressed }: { matches: ClinicCandidate[]; addressed: Clinic[] }, flex = false, selected?: Clinic | null, callAction?: FlexButton): LineMessage[] {
   if (!matches.length) {
-    const title = "照合できる資料が見つかりませんでした。 · 일치하는 기관 자료를 찾지 못했어요.";
+    const title = "残念ながら、公的リストで見つかりませんでした。 · 아쉽지만, 공식 목록에서 병원 정보를 찾지 못했어요.";
     return [flex ? ansimCard({
-      tone: "clinic", title, detail: "名前と住所が入るように広告を撮ってください。\n이름과 주소가 함께 나오도록 광고를 찍어 주세요.",
+      tone: "clinic", title, detail: "写真の文字がはっきり読み取れません。文字がよく見えるように、写真を撮り直して送っていただけますか？\n사진 속 글자가 잘 보이지 않아요. 글자가 선명하게 보이도록 다시 찍어 보내주시겠어요?",
       actions: [clinicRetakeButton],
     }) : message(`${title.replace(" · ", "\n")}\n\n${retry}`, true)];
   }
@@ -304,19 +305,19 @@ function clinicMessages({ matches, addressed }: { matches: ClinicCandidate[]; ad
   }
   const [{ name, address, opening, foreignRegistration }] = addressed;
   const registration = foreignRegistration
-    ? `外国人患者誘致機関リストで確認 · 외국인환자 유치기관 목록에서 확인 (${foreignRegistration.checkedAt})\n${foreignRegistration.url}`
-    : "外国人患者誘致機関の登録は確認できませんでした。\n외국인환자 유치기관 등록 여부는 확인하지 못했어요.";
-  const limits = "料金・通訳・施術の品質は資料からは確認できません。\n총액·통역·시술 품질은 자료에서 확인할 수 없어요.";
+    ? `このクリニックは、外国人患者の誘致機関として登録されています。\n이 병원은 외국인 환자 유치기관으로 등록되어 있어요. (${foreignRegistration.checkedAt})\n${foreignRegistration.url}`
+    : "残念ながら、登録機関の一覧では見つかりませんでした。\n아쉽지만, 등록기관 목록에서 찾지 못했어요.";
+  const limits = "韓国の公的データに基づく情報です（医療機関情報：2025年12月時点／外国人患者誘致機関：2026年7月時点）。最新の状況は病院にご確認ください。\n施術がご自身に合っているか、医師に相談してください。\n\n한국의 공공 데이터를 바탕으로 한 정보예요. (의료기관 정보: 2025년 12월 기준 / 외국인 환자 유치기관: 2026년 7월 기준). 최신 상황은 병원에 확인해 주세요.\n시술이 본인에게 맞는지는 의사와 상담해 주세요.";
   return [
     flex ? ansimCard({
-      tone: "clinic", eyebrow: "クリニックの公的情報 · 클리닉 공식 정보", title: name,
+      tone: "clinic", eyebrow: "クリニック情報の確認結果 · 클리닉 정보 확인 결과", title: name,
       rows: [{ label: "住所 · 주소", value: address }, { label: "資料の基準日 · 자료 기준일", value: opening.checkedAt }],
       detail: `${registration}\n\n${limits}`,
       actions: callAction
         ? [callAction, { type: "button", style: "link", height: "sm", action: { type: "uri", label: "公的資料 · 심평원 자료", uri: opening.url } }]
         : [{ type: "button", style: "primary", height: "sm", color: cardColors.forest,
           action: { type: "uri", label: "公的資料 · 심평원 자료", uri: opening.url } }],
-    }) : message(`クリニックの公的情報 · 클리닉 공식 정보\n${name}\n${address}\n\n審査評価院の資料で確認 · 심평원 자료에서 확인 (${opening.checkedAt})\n${opening.url}\n\n${registration}\n\n${limits}`),
+    }) : message(`クリニック情報の確認結果 · 클리닉 정보 확인 결과\n${name}\n${address}\n\n審査評価院の資料で確認 · 심평원 자료에서 확인 (${opening.checkedAt})\n${opening.url}\n\n${registration}\n\n${limits}`),
     message("受付に見せる質問 · 접수처에 보여줄 질문\n\n1. 부가세를 포함한 총액은 얼마인가요?\n税込みの総額はいくらですか？\n2. 일본어 통역을 이용할 수 있나요?\n日本語の通訳は利用できますか？\n3. 취소·환불 조건은 어떻게 되나요?\nキャンセル・返金の条件は何ですか？\n4. 시술 뒤 이상이 생기면 어디로 연락하나요?\n施術後に異変があった場合はどこに連絡すればよいですか？\n\n薬を受け取ったら、その写真を送れます。\n약을 받았다면 포장 사진을 보내 주세요.", true),
   ];
 }
@@ -336,12 +337,12 @@ function clinicAnswer(result: { matches: ClinicCandidate[]; addressed: Clinic[] 
   if (!choices.length) return { messages: clinicMessages(result, flex), outcome: "retry" };
   return {
     messages: [ansimCard({
-      tone: "clinic", eyebrow: "クリニック候補 · 클리닉 후보", title: "広告と同じ住所を選ぶ · 광고와 같은 주소 선택",
+      tone: "clinic", eyebrow: "クリニック候補 · 클리닉 후보", title: "お探しのクリニックを選んでください。 · 찾으시는 병원을 선택해 주세요.",
       rows: candidates.map(({ name, address, opening, select }, index) => ({
         label: `${index + 1}. ${name}`,
         value: opening || select ? address : `${address}\n公的資料を開けません。\n공식 자료를 열 수 없어요.`,
       })),
-      detail: "住所が途中で切れている場合は、広告を撮り直してください。\n주소가 잘렸다면 광고를 다시 찍어 주세요.",
+      detail: "写真のクリニックと似た名前の医療機関が複数あります。情報を確認して選んでください。\n사진 속 병원과 비슷한 이름의 병원이 여러 곳 있어요. 아래 정보를 확인하고 선택해 주세요.",
       actions: [...choices, clinicRetakeButton],
     })],
     outcome: "partial",
@@ -358,16 +359,16 @@ function drugMessage(info: DrugInfo, flex = false, liffId?: string | null): Line
   const purposeText = purpose ? `${purpose.ja}\n${purpose.ko}` : "";
   if (flex) return ansimCard({
     tone: "official", eyebrow: DRUG_INFO_LABEL, title: product.name,
-    ...(liffId ? { titleLink: { label: DRUG_DETAIL_LABEL, uri: `https://liff.line.me/${liffId}?item=${product.item_seq}` } }
+    ...(liffId ? { titleLink: { label: DRUG_DETAIL_LABEL, uri: `https://liff.line.me/${liffId}?item=${product.item_seq}` }, detail: drugDosageNote }
       : { rows: [
         ...(purpose ? [{ label: DRUG_PURPOSE_LABEL, value: purposeText }] : []),
         { label: "成分 · 성분", value: ingredients },
-      ], detail: official }),
+      ], detail: `${official}\n\n${drugDosageNote}` }),
     actions: [{ type: "button", style: "primary", height: "sm", color: cardColors.forest,
       action: { type: "uri", label: "承認情報 · 식약처 자료", uri: url } }],
   });
   const purposeSection = purpose ? `${DRUG_PURPOSE_LABEL}\n${purposeText}\n\n` : "";
-  return message(`${DRUG_INFO_LABEL}\n${product.name}\n\n${purposeSection}成分 · 성분\n${ingredients}\n\n${official}\n\n出典 · 출처 (식약처)\n${url}`);
+  return message(`${DRUG_INFO_LABEL}\n${product.name}\n\n${purposeSection}成分 · 성분\n${ingredients}\n\n${official}\n\n${drugDosageNote}\n\n出典 · 출처 (식약처)\n${url}`);
 }
 
 type Options = {
@@ -454,7 +455,7 @@ export class AnsimAgent {
 
   welcomeMessage(resend = false, showClinicDemo = false): LineMessage {
     const title = resend ? "どちらの写真ですか？ · 어떤 사진인가요?"
-      : "韓国の薬やクリニックを確認 · 한국 약과 클리닉 확인";
+      : "はじめまして。私はクリトモです。 · 반가워요. 저는 쿠리토모라고 해요.";
     const detail = resend ? choosePhotoFirst : photoHelp;
     const recommend = !resend && Boolean(this.options.sponsors);
     if (this.options.flexCards) return ansimCard({
@@ -477,8 +478,8 @@ export class AnsimAgent {
     const reader = kind === "clinic" ? this.options.clinicPhoto : this.options.drugPhoto;
     const instructions = reader ? `${detail}\n\n${external}` : detail;
     const quickReply: LineMessage["quickReply"] = { items: [
-      { type: "action", action: { type: "camera", label: "撮影する · 사진 찍기" } },
-      { type: "action", action: { type: "cameraRoll", label: "写真を選ぶ · 사진 고르기" } },
+      { type: "action", action: { type: "camera", label: "写真を撮る · 이미지 찍기" } },
+      { type: "action", action: { type: "cameraRoll", label: "写真を選ぶ · 이미지 고르기" } },
     ] };
     return this.options.flexCards
       ? ansimCard({ tone: kind, title, detail: instructions }, retaking ? retakePhoto : quickReply)

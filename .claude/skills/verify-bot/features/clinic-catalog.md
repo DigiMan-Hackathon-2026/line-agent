@@ -1,10 +1,10 @@
 # clinic lookup, catalog hit
 
-A clinic query naming a catalog clinic with its exact address gets the official clinic card. With `ANSIM_CLINIC_CATALOG=data/ansim/clinics.demo.json` (set in `.env.local`), `クリニック 데이뷰의원 서울 강남구 강남대로 494` matches the one demo clinic by name and address, and the bot replies with two messages: `クリニックの公的情報 · 클리닉 공식 정보` (name, address, the HIRA link with its check date, the foreign-patient registration line, and what the data cannot confirm), then `受付に見せる質問 · 접수처에 보여줄 질문` (four bilingual questions) with a camera-roll quick reply.
+A clinic query naming a catalog clinic with its exact address gets the official clinic card. With `ANSIM_CLINIC_CATALOG=data/ansim/clinics.demo.json` (set in `.env.local`), `クリニック 데이뷰의원 서울 강남구 강남대로 494` matches the one demo clinic by name and address, and the bot replies with two messages: `クリニック情報の確認結果 · 클리닉 정보 확인 결과` (name, address, the HIRA link with its check date, the foreign-patient registration line, the public-data date note and the see-a-doctor notice), then `受付に見せる質問 · 접수처에 보여줄 질문` (four bilingual questions) with a camera-roll quick reply.
 
 ## Sub-features
 
-- `clinic-card` the first message starts `クリニックの公的情報 · 클리닉 공식 정보` and names `데이뷰의원` and `서울 강남구 강남대로 494`.
+- `clinic-card` the first message starts `クリニック情報の確認結果 · 클리닉 정보 확인 결과` and names `데이뷰의원` and `서울 강남구 강남대로 494`.
 - `clinic-questions` the second message starts `受付に見せる質問 · 접수처에 보여줄 질문`.
 - `clinic-needs-address` the name without the address gets the branch question instead (not driven here).
 
@@ -23,10 +23,10 @@ Preconditions:
 - **Open the box.** If the chat shows the `Menu` bar (rich menu mode), tap the keyboard toggle `id=jp.naver.line.android:id/chat_ui_oa_bottombar_keyboard_button` (skip if the message box is already showing). Then tap `EditText` `label="메시지 입력"` (`id=...:id/chat_ui_message_edit`).
 - **Type.** `mobile_type_keys` text `クリニック 데이뷰의원 서울 강남구 강남대로 494`, `submit: false`. Confirm the box shows exactly that text before sending (it contains Korean).
 - **Send.** Tap the `전송` button (`id=...:id/chat_ui_send_button_image`).
-- **See the reply.** Within ~5 s read the **two** bot bubbles directly below the newest user bubble, whatever they say. The first is expected to match `^クリニックの公的情報`.
+- **See the reply.** Within ~5 s read the **two** bot bubbles directly below the newest user bubble, whatever they say. The first is expected to match `^クリニック情報の確認結果`.
 - **Proof.** `mobile_save_screenshot` → `<dir>/screen.png`, then:
   ```bash
-  npx tsx .claude/skills/verify-bot/scripts/evidence.ts check --dir "<dir>" --since "<since>" --type message --text 'クリニック 데이뷰의원 서울 강남구 강남대로 494' --expect '^クリニックの公的情報 · 클리닉 공식 정보'
+  npx tsx .claude/skills/verify-bot/scripts/evidence.ts check --dir "<dir>" --since "<since>" --type message --text 'クリニック 데이뷰의원 서울 강남구 강남대로 494' --expect '^クリニック情報の確認結果 · 클리닉 정보 확인 결과'
   ```
   Pass when exit 0 and the printed `reply` equals the two bubble texts joined by one blank line (`first + "\n\n" + second`), character for character.
 

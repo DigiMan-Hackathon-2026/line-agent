@@ -31,7 +31,7 @@ Preconditions:
 
 ## Gotchas
 
-- With `ANSIM_CARD_STYLE=flex` (this devtest `.env.local`, seen 2026-11-29 in `artifacts/20261129-043109-help-recommend`) the reply is a Flex card, not the text above: eyebrow `クリトモ · 쿠리토모`, title `韓国の薬やクリニックを確認` / `한국 약과 클리닉 확인`, buttons `広告写真 · 클리닉 광고`, `薬の箱 · 약 포장` (and `おすすめ · 추천` with `ANSIM_SPONSORS`, see `recommend.md`). Its log `reply` is `クリトモ · 쿠리토모 · 韓国の薬やクリニックを確認 · 한국 약과 클리닉 확인`.
+- With `ANSIM_CARD_STYLE=flex` (this devtest `.env.local`; seen 2026-11-29 in `artifacts/20261129-043109-help-recommend` with the wording before Doc2-11, not re-proven since) the reply is a Flex card, not the text above: eyebrow `クリトモ · 쿠리토모`, title `はじめまして。私はクリトモです。` / `반가워요. 저는 쿠리토모라고 해요.`, buttons `クリニック画像 · 병원 이미지`, `医薬品画像 · 약 이미지` (and `おすすめ · 추천` with `ANSIM_SPONSORS`, see `recommend.md`). Its log `reply` is `クリトモ · 쿠리토모 · はじめまして。私はクリトモです。 · 반가워요. 저는 쿠리토모라고 해요.`.
 
 - Sending by tapping `전송` is the verified path. `submit: true` (Enter key) has not been tried.
 - Older exchanges (even the same `使い方` and the same reply) stay on screen. This run's user bubble is the newest (lowest) one, and its reply is the bot bubble right under it; the log check proves the message arrived in this run (`receivedAt` after `since`). Never pick a bubble because it has the expected text: a broken reply would make you land on an older correct one.
