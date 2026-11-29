@@ -5,6 +5,7 @@ import { MemoryAgentStore } from "../line-agent/store";
 import { kusuriLookup } from "./adapters.server";
 import { parseClinicPilots } from "./clinic-pilot";
 import { AnsimAgent, type DrugLookup, type MatchingLookup } from "./agent";
+import { cardColors } from "./cards";
 import { drugDetailLiffId, formatDrugInfo } from "./drug-info";
 import { chikumyeonLookup, kurinikkuLookup, kurinikkuPhotoLookup, kurinikkuSelect } from "./matching.server";
 import menu from "./menu.json";
@@ -123,6 +124,8 @@ it("keeps the selected time through the beauty demo and shows the shop fee after
     await agent.handleEvent(chooseDrug(id, data));
   };
   await press("slots", "beauty-slots");
+  const slotButtons = bubbles(line.sent.at(-1)!.message)[0].body?.contents.filter((node) => node.type === "button");
+  expect(slotButtons?.map((button) => button.color)).toEqual([cardColors.sand, cardColors.sand]);
   await press("review:13", "beauty-select-13");
   expect(JSON.stringify(line.sent.at(-1)!.message)).toContain("토요일 13:00");
   await press("slots", "beauty-change");

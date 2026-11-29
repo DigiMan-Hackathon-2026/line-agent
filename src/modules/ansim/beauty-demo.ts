@@ -24,7 +24,7 @@ export function beautyDemoRequest(text: string, data: string | null): BeautyStep
 
 function action(step: string, label: string, style: FlexButton["style"] = "primary"): FlexButton {
   return {
-    type: "button", height: "sm", style, color: cardColors.forest,
+    type: "button", height: "sm", style, color: style === "secondary" ? cardColors.sand : cardColors.forest,
     action: { type: "postback", label, data: `${prefix}${step}` },
   };
 }
