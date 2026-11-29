@@ -14,8 +14,8 @@ const sponsor: Sponsor = {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
 describe("parseBroadcastTime", () => {
-  it("defaults to noon, reads HH:MM, and turns off with off", () => {
-    expect(parseBroadcastTime(undefined)).toEqual({ hour: 12, minute: 0 });
+  it("stays off by default, reads HH:MM, and turns off with off", () => {
+    expect(parseBroadcastTime(undefined)).toBeNull();
     expect(parseBroadcastTime("09:30")).toEqual({ hour: 9, minute: 30 });
     expect(parseBroadcastTime("off")).toBeNull();
     expect(() => parseBroadcastTime("25:00")).toThrow();

@@ -11,9 +11,9 @@ type Send = (retryKey: string) => Promise<void>;
 const WINDOW_MINUTES = 5;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
-/** `ANSIM_AD_BROADCAST_AT`: unset = 12:00 (UTC+9), "HH:MM" = that time, "off" = no daily broadcast. */
+/** `ANSIM_AD_BROADCAST_AT`: unset or "off" = no daily broadcast, "HH:MM" = that time (UTC+9). */
 export function parseBroadcastTime(value: string | undefined): BroadcastTime | null {
-  const text = value?.trim() || "12:00";
+  const text = value?.trim() || "off";
   if (text === "off") return null;
   const [, hour, minute] = /^([01]\d|2[0-3]):([0-5]\d)$/u.exec(text) ?? [];
   if (!hour || !minute) throw new Error("ANSIM_AD_BROADCAST_AT must be HH:MM or off");

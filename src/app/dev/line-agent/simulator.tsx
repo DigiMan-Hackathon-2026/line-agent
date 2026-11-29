@@ -194,11 +194,11 @@ export function LineAgentSimulator({ calls, token, photoTitle, welcome }: { call
         </label>
         <button type="submit" disabled={busy} className="rounded bg-[#193b30] px-3 text-sm text-white">{photos ? "送信 · 전송" : "送信"}</button>
       </form>
-      {photos && <nav aria-label="メニュー · 메뉴" className="grid grid-cols-4 gap-px bg-[#D7E3DA] text-[#193b30]">
+      {photos && <nav aria-label="メニュー · 메뉴" className="grid grid-cols-3 gap-px bg-[#D7E3DA] text-[#193b30]">
         {Object.values(ansimMenu).map((entry) => (
-          <button key={entry.icon} type="button" disabled={busy} onClick={() => onAction({ type: "message", label: entry.label, text: entry.text })} className={`flex min-h-20 flex-col items-center justify-center gap-1 px-1 py-2 text-xs ${entry.icon === "camera" ? "bg-[#DEEDDC]" : entry.icon === "pill" ? "bg-[#F5EAD8]" : entry.icon === "phone" ? "bg-[#E3ECF5]" : "bg-[#FFFEFB]"}`}>
-            <span aria-hidden="true" className={`relative mb-1 grid h-5 w-5 place-items-center border-2 border-current ${entry.icon === "camera" ? "h-4 w-6 rounded" : entry.icon === "pill" ? "h-3.5 w-6 -rotate-45 rounded-full" : "rounded-full text-[10px]"}`}>
-              {entry.icon === "camera" ? <span className="h-2 w-2 rounded-full border-2 border-current" /> : entry.icon === "pill" ? <span className="h-full w-px bg-current" /> : entry.icon === "phone" ? "☎" : "?"}
+          <button key={entry.icon} type="button" disabled={busy} onClick={() => onAction({ type: "message", label: entry.label, text: entry.text })} className={`flex min-h-20 flex-col items-center justify-center gap-1 px-1 py-2 text-xs ${"span" in entry && entry.span === 2 ? "col-span-2" : ""} ${entry.icon === "camera" ? "bg-[#DEEDDC]" : entry.icon === "pill" ? "bg-[#F5EAD8]" : entry.icon === "phone" ? "bg-[#E3ECF5]" : entry.icon === "booking" ? "bg-[#193B30] text-white" : "bg-[#FFFEFB]"}`}>
+            <span aria-hidden="true" className={`relative mb-1 grid h-5 w-5 place-items-center border-2 border-current ${entry.icon === "camera" ? "h-4 w-6 rounded" : entry.icon === "pill" ? "h-3.5 w-6 -rotate-45 rounded-full" : entry.icon === "booking" ? "rounded text-[10px]" : "rounded-full text-[10px]"}`}>
+              {entry.icon === "camera" ? <span className="h-2 w-2 rounded-full border-2 border-current" /> : entry.icon === "pill" ? <span className="h-full w-px bg-current" /> : entry.icon === "phone" ? "☎" : entry.icon === "booking" ? "✓" : "?"}
             </span>
             <span lang="ja" className="font-bold">{entry.ja}</span>
             <span lang="ko">{entry.ko}</span>

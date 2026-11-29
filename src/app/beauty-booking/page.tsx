@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { lineLiffId } from "../../modules/line-agent/line/liff";
 import { BeautyBooking } from "./booking";
-import { bookingDates } from "./catalog";
+import { bookingDates } from "../../modules/ansim/beauty-catalog";
 
 export const metadata: Metadata = { title: "ビューティー予約 · 뷰티 예약", robots: { index: false, follow: false } };
 
