@@ -10,11 +10,11 @@
 | `doredore-worker` | worker, clinic, drug, matching, monitor | 큐를 읽어 쿠리토모 에이전트를 실행 | 2~6 (CPU 60%, 대기 이벤트 10개) |
 | `doredore-call` | operator, voice | KAT 발신, 통화 결과, 관리자 화면, GPT-Live 음성 중계 | 1~2 (CPU 60%) |
 
-![쿠리토모 AWS 구성도: CloudFront, 내부 ALB, 2a·2c에 나뉜 web·worker·call 서비스, SQS 큐, Multi-AZ RDS](images/doredore-aws-architecture.png)
+![쿠리토모 AWS 구성도: CloudFront, 내부 ALB, 2a·2c에 나뉜 web·worker·call 서비스, SQS 큐, Multi-AZ RDS](images/kuritomo-aws-architecture.png)
 
 ## 이벤트가 흐르는 길
 
-![사진 한 장이 답장이 되기까지: web이 큐에 넣고 worker가 꺼내 clinic·drug·매칭 모델로 처리](images/doredore-ops-1-photo-flow.png)
+![사진 한 장이 답장이 되기까지: web이 큐에 넣고 worker가 꺼내 clinic·drug·매칭 모델로 처리](images/kuritomo-ops-1-photo-flow.png)
 
 1. 웹훅이 이벤트마다 큐에 메시지를 넣습니다. 메시지 그룹은 대화방(사용자·그룹) ID라서 같은 사용자의 이벤트는 워커가 여러 개여도 순서대로 처리됩니다. 중복 제거 ID는 LINE의 `webhookEventId`입니다.
 2. 모두 큐에 들어간 뒤에만 200을 돌려줍니다. 큐에 넣지 못하면 503을 돌려주고 LINE이 다시 보냅니다(LINE Developers 콘솔에서 웹훅 재전송을 켜야 합니다).
@@ -30,14 +30,14 @@ reply 토큰은 이벤트가 온 뒤 잠깐만 쓸 수 있습니다. 이벤트�
 
 ## 서비스 사이 연결
 
-![병원 통역 전화가 걸리는 순서: worker → operator → 번호부·스위치 확인 → KAT → 병원, voice ↔ GPT-Live](images/doredore-ops-2-clinic-call.png)
+![병원 통역 전화가 걸리는 순서: worker → operator → 번호부·스위치 확인 → KAT → 병원, voice ↔ GPT-Live](images/kuritomo-ops-2-clinic-call.png)
 
 - 워커는 클리닉 통역 전화를 `http://operator.doredore.internal:3121`(Cloud Map)로 요청합니다. 태스크 보안 그룹은 같은 그룹끼리 3121만 추가로 허용합니다.
 - KAT 음성(`/kat`)과 통화 상태 콜백은 ALB가 call 서비스로 보냅니다. 통화 결과는 DB를 거치므로 어느 call 태스크가 받아도 됩니다.
 
 ## 알아 둘 것
 
-![운영자가 들어오는 길: 운영자 Mac → Session Manager → call 서비스의 operator /admin](images/doredore-ops-3-admin-access.png)
+![운영자가 들어오는 길: 운영자 Mac → Session Manager → call 서비스의 operator /admin](images/kuritomo-ops-3-admin-access.png)
 
 그림은 2026-11-29 07:03 전환 직후 구조를 그린 것입니다. 원본 그림 페이지는 Claude 아티팩트(「쿠리토모 운영 구조」, 「쿠리토모 AWS 구성도」)에 있습니다.
 

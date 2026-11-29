@@ -20,11 +20,11 @@ LINE にクリニックの広告や薬の箱の写真を送ると、韓国の健
 
 AWS ソウルリージョンで、Webhook（web）、写真の処理（worker）、電話と管理画面（call）の 3 つの ECS サービスに分かれて動いています。web が LINE のイベントを SQS FIFO キューに入れ、2 つのアベイラビリティゾーンの worker が取り出して処理します。RDS は Multi-AZ です。
 
-![クリトモの AWS 構成図：CloudFront、内部 ALB、2a・2c に分かれた web・worker・call サービス、SQS キュー、Multi-AZ の RDS](docs/images/doredore-aws-architecture.png)
+![クリトモの AWS 構成図：CloudFront、内部 ALB、2a・2c に分かれた web・worker・call サービス、SQS キュー、Multi-AZ の RDS](docs/images/kuritomo-aws-architecture.png)
 
 写真 1 枚が返信になるまでの流れです。
 
-![写真処理の流れ：LINE → CloudFront → ALB → web → SQS FIFO → worker → clinic・drug・マッチングモデル → 返信](docs/images/doredore-ops-1-photo-flow.png)
+![写真処理の流れ：LINE → CloudFront → ALB → web → SQS FIFO → worker → clinic・drug・マッチングモデル → 返信](docs/images/kuritomo-ops-1-photo-flow.png)
 
 図の中の文字は韓国語です。病院への通訳電話の流れと、運営者のアクセス経路の図は「분산 운영 구조」のドキュメントにあります。
 
