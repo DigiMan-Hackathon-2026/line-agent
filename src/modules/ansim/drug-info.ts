@@ -17,11 +17,7 @@ export function officialDrugUrl(code: string) {
   return `https://nedrug.mfds.go.kr/pbp/CCBBB01/getItemDetail?itemSeq=${encodeURIComponent(code)}`;
 }
 
-export function drugDetailLiffId(value?: string) {
-  const url = value ? URL.parse(value.trim()) : null;
-  if (url?.origin !== "https://liff.line.me" || url.username || url.password || url.search || url.hash) return null;
-  return /^\/(\d+-[\w-]+)\/?$/u.exec(url.pathname)?.[1] ?? null;
-}
+export { lineLiffId as drugDetailLiffId } from "../line-agent/line/liff";
 
 function shortDrugPurpose(info: DrugInfo) {
   const koLines = info.source?.efficacy;

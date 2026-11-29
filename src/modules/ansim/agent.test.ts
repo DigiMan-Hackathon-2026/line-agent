@@ -28,7 +28,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "businessDemoAllowed" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
+  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "businessDemoAllowed" | "beautyBookingUrl" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -148,6 +148,16 @@ it("keeps the selected time through the beauty demo and shows the shop fee after
   expect(clinicCalls.handle).not.toHaveBeenCalled();
   expect(clinicCalls.offerByName).not.toHaveBeenCalled();
   expect(onPilotEvent).not.toHaveBeenCalled();
+});
+
+it("offers the booking page on the beauty intro without removing the chat path", async () => {
+  const beautyBookingUrl = "https://liff.line.me/1234567890-beauty";
+  const { agent, line } = setup(null, null, { businessDemoAllowed: () => true, beautyBookingUrl });
+  await agent.handleEvent(textEvent("beauty-web", "!퍼스널컬러데모"));
+  const message = line.sent[0].message;
+  const start = bubbles(message)[0].body?.contents.find((node) => node.type === "button" && node.action.type === "uri");
+  expect(start).toMatchObject({ action: { type: "uri", uri: beautyBookingUrl } });
+  expect(candidateActions(message)).toContainEqual(expect.objectContaining({ data: "ansim-beauty-demo:slots" }));
 });
 
 describe("clinic pilot", () => {

@@ -33,12 +33,17 @@ function card(content: Omit<Parameters<typeof ansimCard>[0], "tone" | "eyebrow">
   return ansimCard({ ...content, tone: "beauty", eyebrow: "サンプル · 시연용" });
 }
 
-export function beautyDemoReply(request: BeautyStep): LineMessage {
+export function beautyDemoReply(request: BeautyStep, bookingUrl?: string): LineMessage {
   switch (request.step) {
     case "start": return card({
       title: studio,
-      detail: "ソウル・弘大にある架空のサロンです。\nデモでは、パーソナルカラー診断をお一人分予約する流れを見られます。\n\n서울 홍대의 가상 숍이에요.\n퍼스널컬러 진단 1인 예약 흐름을 체험할 수 있어요.",
-      actions: [action("slots", "空いている時間を見る · 가능 시간 보기")],
+      detail: bookingUrl
+        ? "ソウルの架空のサロンから、メニューと日時を選べます。\n\n서울의 가상 숍에서 메뉴와 방문 시간을 골라 볼 수 있어요."
+        : "ソウル・弘大にある架空のサロンです。\nデモでは、パーソナルカラー診断をお一人分予約する流れを見られます。\n\n서울 홍대의 가상 숍이에요.\n퍼스널컬러 진단 1인 예약 흐름을 체험할 수 있어요.",
+      actions: bookingUrl ? [{
+        type: "button", height: "sm", style: "primary", color: cardColors.forest,
+        action: { type: "uri", label: "予約画面を開く · 예약 화면 열기", uri: bookingUrl },
+      }, action("slots", "トークで試す · 채팅에서 체험", "link")] : [action("slots", "空いている時間を見る · 가능 시간 보기")],
     });
     case "slots": return card({
       title: "来店時間を選ぶ · 방문 시간 선택",
