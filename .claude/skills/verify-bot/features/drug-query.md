@@ -6,6 +6,7 @@ Text starting with `薬` or `약` and a space is a medicine query. The bot extra
 
 - `drug-found` with Kusuri running (`ANSIM_KUSURI_URL=http://127.0.0.1:8100` in `.env.local`, kusuri `uvicorn app.main:app --port 8100`) the reply is two bubbles: the official card starting `医薬品の公式情報 · 의약품 공식 정보` and ending with the MFDS `nedrug.mfds.go.kr` link, then `薬剤師に見せる質問 · 약사에게 보여줄 질문`. Proven 2026-11-29 (`artifacts/20261129-025026-drug-query`).
 - `drug-found-long` when the Japanese plus Korean leaflet excerpts exceed 2,800 characters (`src/modules/ansim/agent.ts`), the card keeps name, ingredients and MFDS link but replaces the excerpts with `効能・注意事項は公式の添付文書でご確認ください。`. Example: `薬 부루펜정 200mg` (ja 3,307 + ko 3,683 chars). Proven 2026-11-29 (`artifacts/20261129-025755-drug-query`).
+- `drug-found-flex` with `ANSIM_CARD_STYLE=flex` (the Kuritomo channel's style) the card is a Flex bubble: eyebrow `医薬品の公式情報 · 의약품 공식 정보`, the product name as title, `何の薬？ · 어떤 약인가요?` excerpts, and a `承認情報 · 식약처 자료` button, then the pharmacist question as text. The log `reply` holds the Flex `altText` (`<eyebrow> · <title>`), not the card body: pass when altText == the card's eyebrow + ` · ` + title on screen, and the question bubble == the rest of `reply` after the first `\n\n`. Proven 2026-11-29 (`artifacts/20261129-032205-drug-query-flex`, evidence feature id `drug-query-flex`).
 - `drug-unavailable` without the drug service the reply starts `公式情報を読み込めませんでした。`.
 - `drug-no-name` a query without a Korean product name gets the retry text instead.
 
