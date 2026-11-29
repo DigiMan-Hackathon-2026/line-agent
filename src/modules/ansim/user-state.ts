@@ -5,7 +5,8 @@
 // kept here instead. Values are plain JSON and expire on their own.
 import { createHmac } from "node:crypto";
 
-export type UserStateKind = "photo" | "clinic_offer";
+// liff_photo is keyed by its random URL token instead of a user id (see liff-photo.server.ts).
+export type UserStateKind = "photo" | "clinic_offer" | "liff_photo";
 
 export interface UserStateStore {
   get<T>(kind: UserStateKind, user: string, nowMs: number): Promise<T | null>;

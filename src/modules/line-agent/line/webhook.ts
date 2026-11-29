@@ -47,7 +47,10 @@ export function parseWebhookBody(raw: string): LineWebhookBody | null {
           message: { type: "text", id: message.id as string, text: message.text.slice(0, 1000), mention: mentionees ? { mentionees } : undefined },
         });
       } else if (["image", "location", "sticker", "audio", "video", "file"].includes(message.type as string)) {
-        events.push({ ...common, type: "message", replyToken, deliveryContext, message: { type: message.type as "image", id: message.id as string } });
+        const provider = isObject(message.contentProvider) ? message.contentProvider : null;
+        const externalUrl = message.type === "image" && provider?.type === "external" && typeof provider.originalContentUrl === "string"
+          ? provider.originalContentUrl.slice(0, 2000) : undefined;
+        events.push({ ...common, type: "message", replyToken, deliveryContext, message: { type: message.type as "image", id: message.id as string, ...(externalUrl ? { externalUrl } : {}) } });
       }
     } else if (item.type === "postback" && isObject(item.postback) && typeof item.postback.data === "string") {
       events.push({ ...common, type: "postback", replyToken, deliveryContext, postback: { data: item.postback.data.slice(0, 300) } });

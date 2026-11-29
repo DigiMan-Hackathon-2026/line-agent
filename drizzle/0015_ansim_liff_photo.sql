@@ -1,0 +1,2 @@
+ALTER TABLE "ansim_user_state" DROP CONSTRAINT "ansim_user_state_kind_ck";--> statement-breakpoint
+ALTER TABLE "ansim_user_state" ADD CONSTRAINT "ansim_user_state_kind_ck" CHECK ("ansim_user_state"."kind" in ('photo', 'clinic_offer', 'liff_photo'));

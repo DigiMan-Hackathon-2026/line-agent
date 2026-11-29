@@ -35,6 +35,18 @@ describe("parseWebhookBody", () => {
   it("rejects non-JSON", () => {
     expect(parseWebhookBody("nope")).toBeNull();
   });
+
+  it("keeps the URL of an image posted from a LIFF page, which LINE's content API cannot return", () => {
+    const source = { type: "user", userId: "U1" };
+    const body = parseWebhookBody(JSON.stringify({ destination: "Ubot", events: [
+      { type: "message", webhookEventId: "e1", timestamp: 1, replyToken: "r1", source, message: { type: "image", id: "m1", contentProvider: { type: "external", originalContentUrl: "https://app.test/p/1", previewImageUrl: "https://app.test/p/1" } } },
+      { type: "message", webhookEventId: "e2", timestamp: 2, replyToken: "r2", source, message: { type: "image", id: "m2", contentProvider: { type: "line" } } },
+    ] }));
+    expect(body?.events.map((event) => event.type === "message" ? event.message : null)).toEqual([
+      { type: "image", id: "m1", externalUrl: "https://app.test/p/1" },
+      { type: "image", id: "m2" },
+    ]);
+  });
 });
 
 describe("postback data", () => {

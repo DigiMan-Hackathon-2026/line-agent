@@ -28,7 +28,7 @@ function image(id: string, group = false): Extract<LineEvent, { type: "message" 
   };
 }
 function setup(matching?: MatchingLookup | null, clinicLookup = kurinikkuLookup(undefined),
-  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "clinicCalls" | "businessDemoAllowed" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
+  photos?: Pick<ConstructorParameters<typeof AnsimAgent>[0], "loadImage" | "clinicPhoto" | "drugPhoto" | "flexCards" | "drugDetailLiffId" | "maskLiffId" | "liffPhoto" | "clinicCalls" | "businessDemoAllowed" | "clinicSelect" | "clinicPilots" | "onPilotEvent">) {
   const names = new Map([["clinic", "例クリニック 서울 예시로 1 2층"], ["unclear", "例クリニック"], ["wrong-address", "例クリニック 서울 예시로 10"], ["sub-address", "例クリニック 서울 예시로 1-1"], ["decimal", "예시약정2.5mg"], ["medicine", "이름 홍길동 타이레놀 정 500밀리그램 아세트아미노펜"], ["ambiguous", "타이레놀정"]]);
   const readImage = vi.fn(async (id: string) => names.get(id) ?? null);
   const match = vi.fn<DrugLookup["match"]>(async ([input]) => input === "타이레놀정"
@@ -159,6 +159,33 @@ describe("clinic pilot", () => {
     },
     contactUrl: "https://example.com/contact",
   };
+  it("reads a photo posted by the masking page from its own upload and checks it as a medicine", async () => {
+    const bytes = Buffer.from("masked");
+    const liffPhoto = vi.fn(async (url: string, user: string) => url === "https://app.test/liff/ok" && user === "user" ? bytes : null);
+    const loadImage = vi.fn(async () => Buffer.from("line"));
+    const drugPhoto = vi.fn(async () => [{ name: "타이레놀정500mg", exactProduct: item }]);
+    const { agent, output } = setup(null, null, { liffPhoto, loadImage, drugPhoto });
+    await agent.handleEvent({ ...image("liff-ok"), message: { type: "image", id: "liff-ok", externalUrl: "https://app.test/liff/ok" } });
+    expect(drugPhoto).toHaveBeenCalledExactlyOnceWith(bytes);
+    expect(loadImage).not.toHaveBeenCalled();
+    expect(output()).toContain("사진에서 읽은 약 이름");
+
+    // Any other external image is neither fetched from LINE nor read.
+    await agent.handleEvent({ ...image("liff-other"), message: { type: "image", id: "liff-other", externalUrl: "https://evil.test/x.jpg" } });
+    expect(liffPhoto).toHaveBeenLastCalledWith("https://evil.test/x.jpg", "user");
+    expect(loadImage).not.toHaveBeenCalled();
+    expect(drugPhoto).toHaveBeenCalledOnce();
+  });
+
+  it("offers the masking page next to the camera when asking for a medicine photo", async () => {
+    const { agent, line } = setup(null, null, { maskLiffId: "1234567890-mask" });
+    await selectPhoto(agent, "drug", "drug-choice");
+    expect(line.sent.at(-1)?.message.quickReply?.items.map(({ action }) => action)).toContainEqual(
+      { type: "uri", label: "隠して送る · 가리고 보내기", uri: "https://liff.line.me/1234567890-mask" });
+    await selectPhoto(agent, "clinic", "clinic-choice");
+    expect(JSON.stringify(line.sent.at(-1)?.message)).not.toContain("liff.line.me");
+  });
+
   it("opens a clinic from the LINE link, replies in both languages, and counts each accepted event once", async () => {
     const onPilotEvent = vi.fn();
     const { agent, line } = setup(null, null, {

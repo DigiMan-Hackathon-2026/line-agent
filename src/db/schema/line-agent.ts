@@ -85,7 +85,7 @@ export const ansimUserState = pgTable(
   },
   (table) => [
     primaryKey({ columns: [table.userKey, table.kind] }),
-    check("ansim_user_state_kind_ck", sql`${table.kind} in ('photo', 'clinic_offer')`),
+    check("ansim_user_state_kind_ck", sql`${table.kind} in ('photo', 'clinic_offer', 'liff_photo')`),
     check("ansim_user_state_key_ck", sql`${table.userKey} ~ '^[A-Za-z0-9_-]{43}$'`),
     index("ansim_user_state_expires_idx").on(table.expiresAt),
   ],

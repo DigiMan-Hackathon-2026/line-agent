@@ -95,6 +95,24 @@ resource "aws_lb_listener_rule" "service" {
   }
 }
 
+# The LIFF masking page, its upload and the masked images it posts into the chat run in the
+# LINE app. A separate rule because one path condition takes at most five patterns.
+resource "aws_lb_listener_rule" "liff" {
+  listener_arn = aws_lb_listener.listener.arn
+  priority     = 11
+
+  action {
+    type             = "forward"
+    target_group_arn = aws_lb_target_group.service["line"].arn
+  }
+
+  condition {
+    path_pattern {
+      values = ["/ansim/mask", "/api/v1/integrations/line/liff/*"]
+    }
+  }
+}
+
 resource "aws_cloudfront_vpc_origin" "origin" {
   vpc_origin_endpoint_config {
     arn                    = aws_lb.load_balancer.arn

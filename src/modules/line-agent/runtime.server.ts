@@ -9,6 +9,7 @@ import { MemoryUserStateStore, PostgresUserStateStore, type UserStateStore } fro
 import { ReplyFallbackGateway } from "./line/reply-fallback";
 import { ansimImageReader } from "../ansim/ocr.server";
 import { ansimReporter } from "../ansim/telemetry.server";
+import { LiffPhotos } from "../ansim/liff-photo.server";
 import type { Trace } from "../ansim/telemetry";
 import { clinicCatalog, clinicPilotCatalog, kusuriLookup } from "../ansim/adapters.server";
 import { drugDetailLiffId } from "../ansim/drug-info";
@@ -43,6 +44,9 @@ export type LineAgentRuntime = {
   lineEvents: Pick<DiningAgent, "handleEvent">;
   simulatorEvents: Pick<DiningAgent, "handleEvent">;
   simulatorWelcome?: LineMessage;
+  /** Masked photos from the LIFF page; off until LINE_LOGIN_CHANNEL_ID names the LIFF's login channel. */
+  liffPhotos: LiffPhotos | null;
+  liffLoginChannelId: string | null;
   simulatorLine: RecordingLineGateway;
   /** Images uploaded in the simulator, read once by id and then dropped. */
   simulatorImages: Map<string, Buffer>;
@@ -298,6 +302,8 @@ function createRuntime(): LineAgentRuntime {
     setInterval(purgeState, 60 * 60 * 1000).unref();
   }
   const clinicSelect = kurinikkuSelect(process.env.ANSIM_KURINIKKU_URL, process.env.ANSIM_KURINIKKU_TOKEN);
+  const liffLoginChannelId = process.env.LINE_LOGIN_CHANNEL_ID?.trim() || null;
+  const liffPhotos = liffLoginChannelId ? new LiffPhotos(userState, config.origin) : null;
   // Real LINE replies fall back to a push when the token is too old or refused.
   const lineReplies = new ReplyFallbackGateway(realLine, Date.now, (reason) => log("line.reply_pushed", { reason }));
   const ansimOptions = (line: LineGateway, loadImage: (id: string, trace: Trace) => Promise<Buffer | null>) => ({
@@ -318,10 +324,13 @@ function createRuntime(): LineAgentRuntime {
       businessDemoAllowed: (userId) => userId === businessDemoUserId
         || (businessDemoUserHash !== null && createHash("sha256").update(userId).digest("hex") === businessDemoUserHash),
       drugDetailLiffId: drugDetailLiffId(process.env.ANSIM_DRUG_DETAIL_LIFF_URL), report, state: userState,
+      maskLiffId: liffPhotos ? drugDetailLiffId(process.env.ANSIM_MASK_LIFF_URL) : null,
+      liffPhoto: liffPhotos ? (url: string, user: string) => liffPhotos.forMessage(url, user) : null,
       onPilotEvent: (event) => log("ansim.clinic_pilot", { ...event, simulator: false }),
     })),
     simulatorEvents: photoSimulator ?? simulator,
     simulatorWelcome: photoSimulator?.welcomeMessage(false, true),
+    liffPhotos, liffLoginChannelId,
   };
   // After a booking the agent pushes "time to leave" on its own: check every 15 seconds.
   const sweepReminders = async () => {
